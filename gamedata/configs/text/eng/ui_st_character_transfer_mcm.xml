@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+
+	<string id="ui_mcm_char_transfer_title">
+		<text>Character Transfer</text>
+	</string>
+	<string id="ui_mcm_menu_character_transfer">
+		<text>Character Transfer</text>
+	</string>
+
+	<string id="ui_mcm_char_transfer_desc">
+		<text>Export your character in one save, then start a new game and import. Useful when saves break due to mod updates.</text>
+	</string>
+
+	<!-- Guide -->
+	<string id="ui_mcm_char_transfer_guide_header">
+		<text>== HOW TO USE ==</text>
+	</string>
+	<string id="ui_mcm_char_transfer_guide_step1">
+		<text>1. EXPORT: Configure options below, then press "Export Character"</text>
+	</string>
+	<string id="ui_mcm_char_transfer_guide_step2">
+		<text>2. Enable "Allow Import" and note the keybind (default: K)</text>
+	</string>
+	<string id="ui_mcm_char_transfer_guide_step3">
+		<text>3. Start a NEW GAME or load another save</text>
+	</string>
+	<string id="ui_mcm_char_transfer_guide_step4">
+		<text>4. IMPORT: Press the import key (default: K) when you can move</text>
+	</string>
+	<string id="ui_mcm_char_transfer_guide_step5">
+		<text>5. Disable "Allow Import" after successful import</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_export">
+		<text>Export Character</text>
+	</string>
+	<string id="ui_mcm_character_transfer_export_desc">
+		<text>Save your character data to config file. Configure options below before exporting.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_allow_import">
+		<text>Allow Import</text>
+	</string>
+	<string id="ui_mcm_character_transfer_allow_import_desc">
+		<text>Enable this to allow importing character data. Disable after import to prevent accidental re-imports.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_import_key">
+		<text>Import Keybind</text>
+	</string>
+	<string id="ui_mcm_character_transfer_import_key_desc">
+		<text>Press this key in-game to import your exported character. Default: K</text>
+	</string>
+
+	<string id="ui_mcm_char_transfer_options">
+		<text>Export Options</text>
+	</string>
+
+	<!-- Character -->
+	<string id="ui_mcm_character_transfer_rank">
+		<text>Rank</text>
+	</string>
+	<string id="ui_mcm_character_transfer_rank_desc">
+		<text>Transfer your character rank (Novice, Experienced, Professional, etc.)</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_reputation">
+		<text>Reputation</text>
+	</string>
+	<string id="ui_mcm_character_transfer_reputation_desc">
+		<text>Transfer your reputation level (affects how NPCs perceive you)</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_money">
+		<text>Money</text>
+	</string>
+	<string id="ui_mcm_character_transfer_money_desc">
+		<text>Transfer your rubles</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_money_mult">
+		<text>Money Multiplier</text>
+	</string>
+	<string id="ui_mcm_character_transfer_money_mult_desc">
+		<text>Scale transferred money (0.5 = 50%, 1.0 = 100%). Use for balance if starting fresh.</text>
+	</string>
+
+	<!-- Inventory -->
+	<string id="ui_mcm_character_transfer_gear">
+		<text>Equipment</text>
+	</string>
+	<string id="ui_mcm_character_transfer_gear_desc">
+		<text>Transfer all inventory items including equipped gear, belt items, weapons, and their upgrades/attachments.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_gear_condition">
+		<text>Include Item Conditions</text>
+	</string>
+	<string id="ui_mcm_character_transfer_gear_condition_desc">
+		<text>Preserve item wear/damage. If disabled, all items spawn at 100% condition.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_condition_mult">
+		<text>Condition Multiplier</text>
+	</string>
+	<string id="ui_mcm_character_transfer_condition_mult_desc">
+		<text>Scale item conditions (0.5 = items at half durability, 1.0 = original condition). Use for added challenge.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_upgraded_pda">
+		<text>Upgraded PDA (Level 2/3)</text>
+	</string>
+	<string id="ui_mcm_character_transfer_upgraded_pda_desc">
+		<text>Transfer upgraded PDA devices. If disabled, you keep the default level 1 PDA from new game.</text>
+	</string>
+
+	<!-- Progression -->
+	<string id="ui_mcm_character_transfer_stats">
+		<text>Statistics</text>
+	</string>
+	<string id="ui_mcm_character_transfer_stats_desc">
+		<text>Transfer PDA statistics: kills, headshots, distance walked, artefacts found, etc.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_achievements">
+		<text>Achievements</text>
+	</string>
+	<string id="ui_mcm_character_transfer_achievements_desc">
+		<text>Transfer unlocked achievements.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_visited">
+		<text>Visited Locations</text>
+	</string>
+	<string id="ui_mcm_character_transfer_visited_desc">
+		<text>Transfer discovered levels and smart terrains for statistics tracking.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_technician_tools">
+		<text>Technician Tool Progress</text>
+	</string>
+	<string id="ui_mcm_character_transfer_technician_tools_desc">
+		<text>Transfer mechanic workbench unlocks. Keeps your tier 1/2/3 tool delivery progress with each technician.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_encyclopedia_articles">
+		<text>Encyclopedia Articles</text>
+	</string>
+	<string id="ui_mcm_character_transfer_encyclopedia_articles_desc">
+		<text>Transfer unlocked PDA encyclopedia/guide articles.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_encyclopedia_notes">
+		<text>Encyclopedia Notes (Recipes)</text>
+	</string>
+	<string id="ui_mcm_character_transfer_encyclopedia_notes_desc">
+		<text>Transfer read documents and crafting recipes. Required to keep your unlocked crafting options.</text>
+	</string>
+
+	<!-- Relations -->
+	<string id="ui_mcm_character_transfer_actor_goodwill">
+		<text>Player Goodwill</text>
+	</string>
+	<string id="ui_mcm_character_transfer_actor_goodwill_desc">
+		<text>Transfer your personal reputation with each faction (affects NPC behavior towards you).</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_factions_goodwill">
+		<text>Faction Relations</text>
+	</string>
+	<string id="ui_mcm_character_transfer_factions_goodwill_desc">
+		<text>Transfer relations between all factions (who is allied/neutral/hostile with whom).</text>
+	</string>
+
+	<!-- World -->
+	<string id="ui_mcm_character_transfer_info_portions">
+		<text>Map Discoveries</text>
+	</string>
+	<string id="ui_mcm_character_transfer_info_portions_desc">
+		<text>Transfer discovered map markers (white circles), landmarks, and other world discoveries.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_routes">
+		<text>Travel Routes</text>
+	</string>
+	<string id="ui_mcm_character_transfer_routes_desc">
+		<text>Transfer unlocked fast travel routes between locations.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_stashes">
+		<text>Known Stashes</text>
+	</string>
+	<string id="ui_mcm_character_transfer_stashes_desc">
+		<text>Transfer known stash locations marked on your map.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_contacts">
+		<text>PDA Contacts</text>
+	</string>
+	<string id="ui_mcm_character_transfer_contacts_desc">
+		<text>Transfer your saved PDA contacts list.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_difficulty">
+		<text>Difficulty Settings</text>
+	</string>
+	<string id="ui_mcm_character_transfer_difficulty_desc">
+		<text>Transfer your current difficulty configuration.</text>
+	</string>
+
+	<!-- Optional -->
+	<string id="ui_mcm_character_transfer_companions">
+		<text>Companions (Experimental)</text>
+	</string>
+	<string id="ui_mcm_character_transfer_companions_desc">
+		<text>Transfer companion NPCs with their weapons and outfits. May cause issues - save before importing!</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_smart">
+		<text>Teleport to Position (Experimental)</text>
+	</string>
+	<string id="ui_mcm_character_transfer_smart_desc">
+		<text>Teleport to your previous location after import. Only works if on the same map.</text>
+	</string>
+
+	<!-- Nearby Stashes -->
+	<string id="ui_mcm_char_transfer_stash_export">
+		<text>Nearby Stash Export</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_nearby_stashes">
+		<text>Export Nearby Stash Contents</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_nearby_stashes_radius">
+		<text>Stash Search Radius (meters)</text>
+	</string>
+	<string id="ui_mcm_character_transfer_nearby_stashes_radius_desc">
+		<text>How far to search for player-created stashes and Anomalous Stash backpacks.</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_prepare_stash_export">
+		<text>Move Stash Items to Inventory</text>
+	</string>
+	<string id="ui_mcm_character_transfer_prepare_stash_export_desc">
+		<text>Moves all items from nearby stashes to your inventory. Close menu and wait before exporting (for Weapon Parts Overhaul compatibility).</text>
+	</string>
+
+	<string id="ui_mcm_character_transfer_compensate_distant_stashes">
+		<text>Compensate Distant Anomalous Stashes</text>
+	</string>
+	<string id="ui_mcm_character_transfer_compensate_distant_stashes_desc">
+		<text>Adds money for Anomalous Stash backpacks you can't reach. Formula: (total stashes - 1) × backpack price.</text>
+	</string>
+
+</string_table>

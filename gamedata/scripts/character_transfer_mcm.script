@@ -1,0 +1,2957 @@
+-- Character Transfer
+-- export/import character data between saves
+
+local st_prefix = "char_transfer_"
+
+local factions = {
+    ["stalker"] = true, ["bandit"] = true, ["csky"] = true, ["dolg"] = true,
+    ["freedom"] = true, ["killer"] = true, ["army"] = true, ["ecolog"] = true,
+    ["monolith"] = true, ["renegade"] = true, ["greh"] = true, ["isg"] = true,
+}
+
+-- [ MCM ]--
+
+defaults = {
+    ["gear"] = true,
+    ["gear_condition"] = true,
+    ["money"] = true,
+    ["rank"] = true,
+    ["reputation"] = true,
+    ["stats"] = true,
+    ["achievements"] = true,
+    ["actor_goodwill"] = true,
+    ["factions_goodwill"] = true,
+    ["info_portions"] = true,
+    ["routes"] = true,
+    ["visited"] = true,
+    ["stashes"] = true,
+    ["difficulty"] = true,
+    ["contacts"] = true,
+    ["companions"] = false,
+    ["smart"] = false,
+    ["allow_import"] = false,
+    ["import_key"] = DIK_keys.DIK_K,
+    ["condition_mult"] = 1.0,
+    ["money_mult"] = 1.0,
+}
+
+function get_config(key)
+    if ui_mcm then
+        return ui_mcm.get("character_transfer/" .. key)
+    end
+    return defaults[key]
+end
+
+function on_mcm_load()
+    return {
+        id = "character_transfer",
+        sh = true,
+        gr = {
+            { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_char_transfer_title", size = {512, 50}, spacing = 20 },
+            { id = "desc", type = "desc", text = "ui_mcm_char_transfer_desc", clr = {255, 200, 200, 200} },
+            
+            { id = "divider", type = "line" },
+            { id = "header_guide", type = "desc", text = "ui_mcm_char_transfer_guide_header", clr = {255, 255, 215, 0} },
+            { id = "guide_step1", type = "desc", text = "ui_mcm_char_transfer_guide_step1", clr = {255, 180, 180, 180} },
+            { id = "guide_step2", type = "desc", text = "ui_mcm_char_transfer_guide_step2", clr = {255, 180, 180, 180} },
+            { id = "guide_step3", type = "desc", text = "ui_mcm_char_transfer_guide_step3", clr = {255, 180, 180, 180} },
+            { id = "guide_step4", type = "desc", text = "ui_mcm_char_transfer_guide_step4", clr = {255, 180, 180, 180} },
+            { id = "guide_step5", type = "desc", text = "ui_mcm_char_transfer_guide_step5", clr = {255, 180, 180, 180} },
+            
+            { id = "divider", type = "line" },
+            { id = "header_stash_export", type = "desc", text = "ui_mcm_char_transfer_stash_export", clr = {255, 60, 190, 190} },
+            { id = "nearby_stashes_radius", type = "track", val = 2, min = 5, max = 50, step = 5, def = 15 },
+            { id = "prepare_stash_export", type = "button", functor_ui = {function() prepare_stash_export() end}, precondition = {function() return level.present() end} },
+            { id = "compensate_distant_stashes", type = "button", functor_ui = {function() compensate_distant_stashes() end}, precondition = {function() return level.present() end} },
+            
+            { id = "divider", type = "line" },
+            { id = "export", type = "button", functor_ui = {function() export_character() end}, precondition = {function() return level.present() end} },
+            { id = "divider", type = "line" },
+            
+            { id = "allow_import", type = "check", val = 1, def = false },
+            { id = "import_key", type = "key_bind", val = 2, def = DIK_keys.DIK_K },
+            
+            { id = "divider", type = "line" },
+            { id = "header_options", type = "desc", text = "ui_mcm_char_transfer_options", clr = {255, 60, 190, 190} },
+            
+            -- character
+            { id = "rank", type = "check", val = 1, def = true },
+            { id = "reputation", type = "check", val = 1, def = true },
+            { id = "money", type = "check", val = 1, def = true },
+            { id = "money_mult", type = "track", val = 2, min = 0, max = 1, step = 0.1, def = 1.0 },
+            
+            -- inventory
+            { id = "gear", type = "check", val = 1, def = true },
+            { id = "gear_condition", type = "check", val = 1, def = true },
+            { id = "condition_mult", type = "track", val = 2, min = 0.1, max = 1, step = 0.1, def = 1.0 },
+            { id = "upgraded_pda", type = "check", val = 1, def = true },
+            
+            -- progression
+            { id = "stats", type = "check", val = 1, def = true },
+            { id = "achievements", type = "check", val = 1, def = true },
+            { id = "visited", type = "check", val = 1, def = true },
+            { id = "technician_tools", type = "check", val = 1, def = true },
+            { id = "encyclopedia_articles", type = "check", val = 1, def = true },
+            { id = "encyclopedia_notes", type = "check", val = 1, def = true },
+            
+            -- relations
+            { id = "actor_goodwill", type = "check", val = 1, def = true },
+            { id = "factions_goodwill", type = "check", val = 1, def = true },
+            
+            -- world
+            { id = "info_portions", type = "check", val = 1, def = true },
+            { id = "routes", type = "check", val = 1, def = true },
+            { id = "stashes", type = "check", val = 1, def = true },
+            { id = "contacts", type = "check", val = 1, def = true },
+            { id = "difficulty", type = "check", val = 1, def = true },
+            
+            -- optional
+            { id = "companions", type = "check", val = 1, def = false },
+            { id = "smart", type = "check", val = 1, def = false },
+        }
+    }
+end
+
+
+-- [ Utility ]--
+
+function cfg_write(sec, key, val)
+    axr_main.config:w_value(st_prefix .. sec, key, val)
+end
+
+function cfg_read(sec, key, val_type, default)
+    return axr_main.config:r_value(st_prefix .. sec, key, val_type, default)
+end
+
+function cfg_exists(sec, key)
+    return axr_main.config:line_exist(st_prefix .. sec, key)
+end
+
+function cfg_remove(sec, key)
+    axr_main.config:remove_line(st_prefix .. sec, key)
+end
+
+function cfg_collect(sec)
+    return axr_main.config:collect_section(st_prefix .. sec)
+end
+
+function cfg_clear_section(sec)
+    local full_sec = st_prefix .. sec
+    local data = axr_main.config:collect_section(full_sec)
+    if data then
+        for key, _ in pairs(data) do
+            axr_main.config:remove_line(full_sec, key)
+        end
+    end
+end
+
+function is_exportable_item(sec, obj)
+    if not sec or not obj then return false end
+    
+    if ini_sys:r_bool_ex(sec, "quest_item") then return false end
+    if IsBolt(obj) then return false end
+    if IsItem("anim", sec) then return false end
+    if sec == "cash" then return false end
+    
+    -- skip basic pda, new game gives it anyway
+    if sec == "device_pda" or sec == "device_pda_1" then return false end
+    
+    -- upgraded pda only if option enabled
+    if (sec == "device_pda_2" or sec == "device_pda_3") and not get_config("upgraded_pda") then 
+        return false 
+    end
+    
+    return true
+end
+
+
+-- [ Export ]--
+
+function export_character()
+    if not level.present() then return end
+    
+    printf("~ Character Transfer | Starting export...")
+    
+    local sections_to_clear = {
+        "data", "gear", "money", "rank", "reputation", "stats", "achievements",
+        "actor_goodwill", "factions_goodwill", "info_portions", "technician_tools", "routes",
+        "visited", "stashes", "contacts", "difficulty", "companions", "smart",
+        "miscellaneous", "artefacts", "anomaly_maps", "haruka_skills", "anomalous_stash",
+        "quick_action_wheel", "nearby_stash_items", "magazine_ammo",
+        "encyclopedia_articles", "encyclopedia_notes"
+    }
+    for _, sec in ipairs(sections_to_clear) do
+        cfg_clear_section(sec)
+    end
+    
+    if get_config("gear") then export_gear() end
+    if get_config("money") then export_money() end
+    if get_config("rank") then export_rank() end
+    if get_config("reputation") then export_reputation() end
+    if get_config("stats") then export_stats() end
+    if get_config("achievements") then export_achievements() end
+    if get_config("actor_goodwill") then export_actor_goodwill() end
+    if get_config("factions_goodwill") then export_factions_goodwill() end
+    if get_config("info_portions") then export_info_portions() end
+    if get_config("technician_tools") then export_technician_tools() end
+    if get_config("routes") then export_routes() end
+    if get_config("visited") then export_visited() end
+    if get_config("stashes") then export_stashes() end
+    if get_config("contacts") then export_contacts() end
+    if get_config("difficulty") then export_difficulty() end
+    if get_config("companions") then export_companions() end
+    if get_config("smart") then export_smart() end
+    
+    export_miscellaneous()
+    export_artefacts()
+    export_anomaly_maps()
+    
+    if get_config("encyclopedia_articles") or get_config("encyclopedia_notes") then 
+        export_encyclopedia() 
+    end
+    
+    export_haruka_skills()
+    export_quick_action_wheel()
+    
+    cfg_write("data", "version", "2.1.7")
+    cfg_write("data", "game_version", GAME_VERSION or "unknown")
+    cfg_write("data", "export_time", os.date("%Y-%m-%d %H:%M:%S"))
+    
+    axr_main.config:save()
+    
+    news_manager.send_tip(db.actor, "Character exported successfully!", nil, nil, 5000)
+    printf("~ Character Transfer | Export complete!")
+end
+
+
+-- [ Gear Export ]--
+
+function export_gear()
+    local idx = 0
+    local items_summary = {}
+    local mags_with_ammo = 0
+    local low_cond_items = 0
+    local magazine_ammo = {}
+    
+    db.actor:iterate_inventory(function(owner, item)
+        local sec = item:section()
+        if not is_exportable_item(sec, item) then return end
+        
+        idx = idx + 1
+        local item_id = item:id()
+        local data = {}
+        
+        items_summary[sec] = (items_summary[sec] or 0) + 1
+        
+        -- section
+        data[#data + 1] = sec
+        
+        -- condition
+        local cond = item:condition() or 1
+        data[#data + 1] = string.format("%.4f", cond)
+        if cond < 0.5 then
+            low_cond_items = low_cond_items + 1
+        end
+        
+        -- upgrades
+        local upgrades = {}
+        if item.iterate_installed_upgrades then
+            item:iterate_installed_upgrades(function(upg)
+                upgrades[#upgrades + 1] = upg
+            end)
+        end
+        data[#data + 1] = table.concat(upgrades, ";")
+        
+        -- ammo in mag
+        local ammo_mag = 0
+        if IsWeapon(item) and item.get_ammo_in_magazine then
+            ammo_mag = item:get_ammo_in_magazine() or 0
+        end
+        data[#data + 1] = tostring(ammo_mag)
+        
+        -- ammo type
+        local ammo_type = 0
+        if IsWeapon(item) and item.get_ammo_type then
+            ammo_type = item:get_ammo_type() or 0
+        end
+        data[#data + 1] = tostring(ammo_type)
+        
+        -- ammo box count
+        local ammo_count = 0
+        if IsAmmo(item) and item.ammo_get_count then
+            ammo_count = item:ammo_get_count() or 0
+        end
+        data[#data + 1] = tostring(ammo_count)
+        
+        -- multi-use remaining
+        local uses = 0
+        if item.get_remaining_uses then
+            uses = item:get_remaining_uses() or 0
+        end
+        data[#data + 1] = tostring(uses)
+        
+        -- weapon addons
+        local addon_scope = ""
+        local addon_sil = ""
+        local addon_gl = ""
+        
+        if IsWeapon(item) then
+            if item.weapon_is_scope and item:weapon_is_scope() then
+                addon_scope = utils_item.get_wpn_param(item, sec, "scopes_sect") or ""
+                if addon_scope == "" then
+                    addon_scope = ini_sys:r_string_ex(sec, "scope_name") or ""
+                end
+            end
+            
+            if item.weapon_is_silencer and item:weapon_is_silencer() then
+                addon_sil = utils_item.get_wpn_param(item, sec, "silencer_name") or ""
+                if addon_sil == "" then
+                    addon_sil = ini_sys:r_string_ex(sec, "silencer_name") or ""
+                end
+            end
+            
+            if item.weapon_is_grenadelauncher and item:weapon_is_grenadelauncher() then
+                addon_gl = utils_item.get_wpn_param(item, sec, "grenade_launcher_name") or ""
+                if addon_gl == "" then
+                    addon_gl = ini_sys:r_string_ex(sec, "grenade_launcher_name") or ""
+                end
+            end
+        end
+        
+        data[#data + 1] = addon_scope
+        data[#data + 1] = addon_sil
+        data[#data + 1] = addon_gl
+        
+        -- Magazine Redux: collect loaded ammo to spawn as loose ammo
+        local mag_loaded = ""
+        local mag_section = ""
+        if magazine_binder and magazine_binder.get_data then
+            local mag_data = magazine_binder.get_data(item_id)
+            if mag_data then
+                if mag_data.section and mag_data.section ~= "" and mag_data.section ~= "no_mag" then
+                    mag_section = mag_data.section
+                end
+                if mag_data.loaded and #mag_data.loaded > 0 then
+                    mags_with_ammo = mags_with_ammo + 1
+                    for _, ammo_sec in ipairs(mag_data.loaded) do
+                        magazine_ammo[ammo_sec] = (magazine_ammo[ammo_sec] or 0) + 1
+                    end
+                end
+            elseif magazine_binder.is_magazine and magazine_binder.is_magazine(item) then
+                printf("~ Character Transfer | WARNING: Magazine " .. sec .. " has no mag_data")
+            end
+        end
+        data[#data + 1] = mag_loaded
+        data[#data + 1] = mag_section
+        
+        -- WPO parts conditions
+        -- use evaluate=false to read existing data without triggering regeneration
+        local parts_con_str = ""
+        if item_parts and item_parts.get_parts_con then
+            local parts = item_parts.get_parts_con(item, nil, false)
+            if parts then
+                local parts_list = {}
+                for part_sec, part_cond in pairs(parts) do
+                    if part_sec and part_cond then
+                        parts_list[#parts_list + 1] = part_sec .. ":" .. tostring(part_cond)
+                    end
+                end
+                if #parts_list > 0 then
+                    parts_con_str = table.concat(parts_list, ",")
+                end
+            end
+        end
+        data[#data + 1] = parts_con_str
+        
+        -- format: section|cond|upgrades|ammo_mag|ammo_type|ammo_count|uses|scope|sil|gl|mag_loaded|mag_section|parts_con
+        cfg_write("gear", "item_" .. idx, table.concat(data, "|"))
+        
+    end, db.actor)
+    
+    cfg_write("gear", "count", idx)
+    
+    -- save magazine ammo as loose ammo
+    local mag_ammo_idx = 0
+    local total_mag_rounds = 0
+    for ammo_sec, count in pairs(magazine_ammo) do
+        mag_ammo_idx = mag_ammo_idx + 1
+        cfg_write("magazine_ammo", "ammo_" .. mag_ammo_idx, ammo_sec .. "|" .. count)
+        total_mag_rounds = total_mag_rounds + count
+    end
+    cfg_write("magazine_ammo", "count", mag_ammo_idx)
+    
+    local unique_count = 0
+    for _ in pairs(items_summary) do unique_count = unique_count + 1 end
+    printf("~ Character Transfer | Exported " .. tostring(idx) .. " items (" .. tostring(unique_count) .. " unique types)")
+    printf("~ Character Transfer | " .. tostring(low_cond_items) .. " items with condition < 50%%")
+    if mags_with_ammo > 0 then
+        printf("~ Character Transfer | " .. tostring(mags_with_ammo) .. " magazines -> " .. tostring(total_mag_rounds) .. " rounds as loose ammo")
+    end
+end
+
+-- [ Money ]--
+
+function export_money()
+    cfg_write("money", "amount", db.actor:money())
+end
+
+
+-- [ Rank ]--
+
+function export_rank()
+    cfg_write("rank", "value", db.actor:character_rank())
+end
+
+
+-- [ Reputation ]--
+
+function export_reputation()
+    cfg_write("reputation", "value", db.actor:character_reputation())
+end
+
+
+-- [ Statistics ]--
+
+function export_stats()
+    local idx = 0
+    if game_statistics and game_statistics.actor_statistics then
+        for name, data in pairs(game_statistics.actor_statistics) do
+            if data.count and data.count > 0 then
+                idx = idx + 1
+                cfg_write("stats", "stat_" .. idx, name .. "|" .. data.count)
+            end
+        end
+    end
+    cfg_write("stats", "count", idx)
+end
+
+
+-- [ Achievements ]--
+
+function export_achievements()
+    local idx = 0
+    if game_statistics and game_statistics.actor_achievements then
+        for name, data in pairs(game_statistics.actor_achievements) do
+            if data.unlocked then
+                idx = idx + 1
+                cfg_write("achievements", "ach_" .. idx, name)
+            end
+        end
+    end
+    cfg_write("achievements", "count", idx)
+end
+
+
+-- [ Miscellaneous ]--
+
+function export_miscellaneous()
+    if game_statistics and game_statistics.actor_miscellaneous then
+        for key, val in pairs(game_statistics.actor_miscellaneous) do
+            cfg_write("miscellaneous", key, tostring(val))
+        end
+    end
+end
+
+
+-- [ Artefacts ]--
+
+function export_artefacts()
+    local idx = 0
+    if game_statistics and game_statistics.actor_artefacts then
+        local exported = {}
+        for id, _ in pairs(game_statistics.actor_artefacts) do
+            local se_obj = alife_object(id)
+            if se_obj then
+                local sec = se_obj:section_name()
+                if sec and not exported[sec] then
+                    idx = idx + 1
+                    cfg_write("artefacts", "art_" .. idx, sec)
+                    exported[sec] = true
+                end
+            end
+        end
+    end
+    cfg_write("artefacts", "count", idx)
+end
+
+
+-- [ Anomaly Maps ]--
+
+function export_anomaly_maps()
+    local idx = 0
+    if game_statistics and game_statistics.actor_anomaly_maps then
+        for map, unlocked in pairs(game_statistics.actor_anomaly_maps) do
+            if unlocked then
+                idx = idx + 1
+                cfg_write("anomaly_maps", "map_" .. idx, map)
+            end
+        end
+    end
+    cfg_write("anomaly_maps", "count", idx)
+end
+
+
+-- [ Encyclopedia ]--
+
+function export_encyclopedia()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then 
+        printf("~ Character Transfer | Encyclopedia: no m_data found")
+        return 
+    end
+    
+    -- force sync since encyclopedia uses local tables
+    SendScriptCallback("save_state", m_data)
+    
+    if not m_data.game_statistics then 
+        printf("~ Character Transfer | Encyclopedia: no game_statistics found")
+        return 
+    end
+    
+    if get_config("encyclopedia_articles") then
+        local idx = 0
+        if m_data.game_statistics.actor_articles then
+            for article, unlocked in pairs(m_data.game_statistics.actor_articles) do
+                if unlocked then
+                    idx = idx + 1
+                    cfg_write("encyclopedia_articles", "article_" .. idx, article)
+                end
+            end
+        end
+        cfg_write("encyclopedia_articles", "count", idx)
+        printf("~ Character Transfer | Exported %d encyclopedia articles", idx)
+    end
+    
+    if get_config("encyclopedia_notes") then
+        local idx = 0
+        if m_data.game_statistics.actor_notes then
+            for note, unlocked in pairs(m_data.game_statistics.actor_notes) do
+                if unlocked then
+                    idx = idx + 1
+                    cfg_write("encyclopedia_notes", "note_" .. idx, note)
+                end
+            end
+        end
+        cfg_write("encyclopedia_notes", "count", idx)
+        printf("~ Character Transfer | Exported %d encyclopedia notes/recipes", idx)
+    end
+end
+
+
+-- [ Haruka Skills ]--
+
+function export_haruka_skills()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data or not m_data.skills_levels then return end
+    
+    for skill_name, skill_data in pairs(m_data.skills_levels) do
+        if type(skill_data) == "table" then
+            local vals = {}
+            vals[#vals + 1] = tostring(skill_data.experience or 0)
+            vals[#vals + 1] = tostring(skill_data.current_level or 0)
+            vals[#vals + 1] = tostring(skill_data.requirement or 0)
+            vals[#vals + 1] = tostring(skill_data.prev_requirement or 0)
+            cfg_write("haruka_skills", skill_name, table.concat(vals, "|"))
+        end
+    end
+    cfg_write("haruka_skills", "exported", "true")
+end
+
+
+-- [ Anomalous Stash ]--
+-- only transfers the fact player had stashes, not actual contents/positions
+
+function export_anomalous_stash()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then return end
+    
+    -- check if anomalous stash mod is active
+    if not anomalous_stash then return end
+    
+    -- count how many anomalous backpacks player had placed
+    local placed_count = 0
+    if anomalous_stash.anom_stashes then
+        for _, _ in pairs(anomalous_stash.anom_stashes) do
+            placed_count = placed_count + 1
+        end
+    end
+    
+    -- also check if player has anomalous_backpack item in inventory
+    local has_backpack = false
+    db.actor:iterate_inventory(function(owner, item)
+        if item:section() == "anomalous_backpack" then
+            has_backpack = true
+        end
+    end, db.actor)
+    
+    cfg_write("anomalous_stash", "placed_count", placed_count)
+    cfg_write("anomalous_stash", "has_backpack", has_backpack and "true" or "false")
+    
+    if not anomalous_stash.hidden_stash then
+        printf("~ Character Transfer | Anomalous Stash: no hidden stash")
+        return
+    end
+    
+    local hidden_obj = level.object_by_id(anomalous_stash.hidden_stash)
+    if not hidden_obj then
+        printf("~ Character Transfer | Anomalous Stash: hidden stash object not found")
+        return
+    end
+    
+    -- move items to player inv first so WPO can evaluate them
+    local items_to_export = {}
+    
+    hidden_obj:iterate_inventory_box(function(box, item)
+        local sec = item:section()
+        if not sec or sec == "" then return end
+        
+        items_to_export[item:id()] = true
+        hidden_obj:transfer_item(item, db.actor)
+    end, hidden_obj)
+    
+    local item_count = 0
+    for _ in pairs(items_to_export) do item_count = item_count + 1 end
+    
+    if item_count == 0 then
+        printf("~ Character Transfer | Anomalous Stash: no items found")
+        return
+    end
+    
+    printf("~ Character Transfer | Anomalous Stash: moved %d items to inventory for export", item_count)
+    
+    -- delay for WPO callbacks
+    CreateTimeEvent("char_transfer_anom_export", "delayed", 0.5, function()
+        export_anomalous_stash_items(items_to_export)
+        return true
+    end)
+end
+
+function export_anomalous_stash_items(items_to_export)
+    local idx = 0
+    
+    db.actor:iterate_inventory(function(owner, item)
+        local item_id = item:id()
+        if not items_to_export[item_id] then return end
+        
+        local sec = item:section()
+        if not sec or sec == "" then return end
+        
+        idx = idx + 1
+        local data = {}
+        
+        data[#data + 1] = sec
+        
+        local cond = item:condition() or 1
+        data[#data + 1] = string.format("%.4f", cond)
+        
+        local upgrades_str = ""
+        if item.get_upgrades then
+            local upgrades = item:get_upgrades()
+            if upgrades and #upgrades > 0 then
+                upgrades_str = table.concat(upgrades, ";")
+            end
+        end
+        data[#data + 1] = upgrades_str
+        
+        local ammo_mag = 0
+        local ammo_type = 0
+        local ammo_count = 0
+        if IsWeapon(item) then
+            if item.get_ammo_in_magazine then
+                ammo_mag = item:get_ammo_in_magazine() or 0
+            end
+            if item.get_ammo_type then
+                ammo_type = item:get_ammo_type() or 0
+            end
+        end
+        if IsAmmo(item) and item.ammo_get_count then
+            ammo_count = item:ammo_get_count() or 0
+        end
+        data[#data + 1] = ammo_mag
+        data[#data + 1] = ammo_type
+        data[#data + 1] = ammo_count
+        
+        local uses = 0
+        if item.get_remaining_uses then
+            uses = item:get_remaining_uses() or 0
+        end
+        data[#data + 1] = uses
+        
+        -- weapon addons
+        local addon_scope = ""
+        local addon_sil = ""
+        local addon_gl = ""
+        if IsWeapon(item) then
+            if item.weapon_scope_attached and item:weapon_scope_attached() then
+                addon_scope = ini_sys:r_string_ex(sec, "scope_name") or ""
+            end
+            if item.weapon_silencer_attached and item:weapon_silencer_attached() then
+                addon_sil = ini_sys:r_string_ex(sec, "silencer_name") or ""
+            end
+            if item.weapon_grenadelauncher_attached and item:weapon_grenadelauncher_attached() then
+                addon_gl = ini_sys:r_string_ex(sec, "grenade_launcher_name") or ""
+            end
+        end
+        data[#data + 1] = addon_scope
+        data[#data + 1] = addon_sil
+        data[#data + 1] = addon_gl
+        
+        -- Magazine Redux
+        local mag_loaded = ""
+        local mag_section = ""
+        if magazine_binder and magazine_binder.get_data then
+            local mag_data = magazine_binder.get_data(item_id)
+            if mag_data then
+                if mag_data.section and mag_data.section ~= "" and mag_data.section ~= "no_mag" then
+                    mag_section = mag_data.section
+                end
+            end
+        end
+        data[#data + 1] = mag_loaded
+        data[#data + 1] = mag_section
+        
+        -- WPO parts
+        local parts_con_str = ""
+        if item_parts and item_parts.get_parts_con then
+            local parts = item_parts.get_parts_con(item, nil, false)
+            if parts then
+                local parts_list = {}
+                for part_sec, part_cond in pairs(parts) do
+                    if part_sec and part_cond then
+                        parts_list[#parts_list + 1] = part_sec .. ":" .. tostring(part_cond)
+                    end
+                end
+                if #parts_list > 0 then
+                    parts_con_str = table.concat(parts_list, ",")
+                end
+            end
+        end
+        data[#data + 1] = parts_con_str
+        
+        cfg_write("anomalous_stash", "item_" .. idx, table.concat(data, "|"))
+    end, db.actor)
+    
+    cfg_write("anomalous_stash", "item_count", idx)
+    
+    if idx > 0 then
+        printf("~ Character Transfer | Anomalous Stash: exported " .. tostring(idx) .. " items")
+    end
+end
+
+
+-- [ Quick Action Wheel ]--
+
+function export_quick_action_wheel()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data or not m_data.haru_qaw then return end
+    
+    local qaw = m_data.haru_qaw
+    if not qaw.tabs then return end
+    
+    cfg_write("quick_action_wheel", "current_tab", qaw.current_tab or 1)
+    cfg_write("quick_action_wheel", "tab_count", #qaw.tabs)
+    
+    for tab_idx, tab in ipairs(qaw.tabs) do
+        local item_count = 0
+        for i, item in ipairs(tab) do
+            if item.class and item.section then
+                item_count = item_count + 1
+                -- format: class|section
+                cfg_write("quick_action_wheel", "tab_" .. tab_idx .. "_item_" .. item_count, item.class .. "|" .. item.section)
+            end
+        end
+        cfg_write("quick_action_wheel", "tab_" .. tab_idx .. "_count", item_count)
+    end
+    
+    printf("~ Character Transfer | Quick Action Wheel exported (" .. tostring(#qaw.tabs) .. " tabs)")
+end
+
+
+-- [ Visited Levels ]--
+
+function export_visited()
+    -- levels
+    local idx = 0
+    if game_statistics and game_statistics.actor_visited_levels then
+        for lvl, visited in pairs(game_statistics.actor_visited_levels) do
+            if visited then
+                idx = idx + 1
+                cfg_write("visited", "level_" .. idx, lvl)
+            end
+        end
+    end
+    cfg_write("visited", "level_count", idx)
+    
+    -- smarts
+    idx = 0
+    if game_statistics and game_statistics.actor_visited_smarts then
+        for smart, visited in pairs(game_statistics.actor_visited_smarts) do
+            if visited then
+                idx = idx + 1
+                cfg_write("visited", "smart_" .. idx, smart)
+            end
+        end
+    end
+    cfg_write("visited", "smart_count", idx)
+end
+
+
+-- [ Actor Goodwill ]--
+
+function export_actor_goodwill()
+    for faction, _ in pairs(factions) do
+        local gw = relation_registry.community_goodwill(faction, 0)
+        if gw then
+            cfg_write("actor_goodwill", faction, gw)
+        end
+    end
+end
+
+
+-- [ Factions Goodwill ]--
+
+function export_factions_goodwill()
+    for f1, _ in pairs(factions) do
+        for f2, _ in pairs(factions) do
+            local gw = relation_registry.community_relation(f1, f2)
+            if gw then
+                cfg_write("factions_goodwill", f1 .. "_" .. f2, gw)
+            end
+        end
+    end
+end
+
+
+-- [ Info Portions ]--
+
+function export_info_portions()
+    local idx = 0
+    alife():iterate_info(0, function(id, info)
+        -- spots, encyclopedia, pda entries (not upgrade_tier - separate option now)
+        if string.find(info, "_spot")
+        or string.find(info, "encyclopedia")
+        or string.find(info, "pda_")
+        then
+            idx = idx + 1
+            cfg_write("info_portions", "info_" .. idx, info)
+        end
+    end)
+    cfg_write("info_portions", "count", idx)
+end
+
+
+-- [ Technician Tools ]--
+
+function export_technician_tools()
+    local idx = 0
+    alife():iterate_info(0, function(id, info)
+        -- mechanic upgrade tiers (workbench access)
+        if string.find(info, "upgrade_tier") then
+            idx = idx + 1
+            cfg_write("technician_tools", "info_" .. idx, info)
+        end
+    end)
+    cfg_write("technician_tools", "count", idx)
+    printf("~ Character Transfer | Exported %d technician tool unlocks", idx)
+end
+
+
+-- [ Routes ]--
+
+function export_routes()
+    if not txr_routes then return end
+    if not txr_routes.maps then return end
+    
+    local idx = 0
+    for i = 1, #txr_routes.maps do
+        for j = 1, #txr_routes.maps do
+            if txr_routes.is_route_discovered and txr_routes.is_route_discovered(txr_routes.maps[i], txr_routes.maps[j]) then
+                idx = idx + 1
+                cfg_write("routes", "route_" .. idx, txr_routes.maps[i] .. "|" .. txr_routes.maps[j])
+            end
+        end
+    end
+    cfg_write("routes", "count", idx)
+end
+
+
+-- [ Stashes ]--
+
+function export_stashes()
+    if not treasure_manager or not treasure_manager.caches then return end
+    
+    local idx = 0
+    for id, marked in pairs(treasure_manager.caches) do
+        if marked then
+            local se_obj = alife_object(id)
+            if se_obj then
+                idx = idx + 1
+                cfg_write("stashes", "stash_" .. idx, se_obj:name())
+            end
+        end
+    end
+    cfg_write("stashes", "count", idx)
+end
+
+
+-- [ Contacts ]--
+
+function export_contacts()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data or not m_data.actor_contacts then return end
+    
+    local idx = 0
+    for npc_id, _ in pairs(m_data.actor_contacts) do
+        local se_obj = alife_object(npc_id)
+        if se_obj and IsStalker(nil, se_obj:clsid()) then
+            local profile = se_obj.profile_name and se_obj:profile_name()
+            if profile and profile ~= "" then
+                idx = idx + 1
+                cfg_write("contacts", "contact_" .. idx, profile)
+            end
+        end
+    end
+    cfg_write("contacts", "count", idx)
+end
+
+
+-- [ Difficulty ]--
+
+function export_difficulty()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then return end
+    
+    if m_data.diff_eco then
+        for key, val in pairs(m_data.diff_eco) do
+            cfg_write("difficulty", "eco_" .. key, tostring(val))
+        end
+    end
+    
+    if m_data.diff_game then
+        for key, val in pairs(m_data.diff_game) do
+            cfg_write("difficulty", "game_" .. key, tostring(val))
+        end
+    end
+end
+
+
+-- [ Companions ]--
+
+function export_companions()
+    if not axr_companions then return end
+    
+    local comp_list = axr_companions.list_actor_squad_by_id and axr_companions.list_actor_squad_by_id()
+    if not comp_list then return end
+    
+    local idx = 0
+    for i = 1, #comp_list do
+        local se_obj = alife_object(comp_list[i])
+        local obj = level.object_by_id(comp_list[i])
+        
+        if se_obj and obj then
+            idx = idx + 1
+            
+            local name = obj:character_name() or ""
+            local visual = obj:get_visual_name() or ""
+            local comm = obj:character_community() or ""
+            local money = obj:money() or 0
+            
+            -- encode name as bytes
+            local name_bytes = {}
+            for c = 1, #name do
+                name_bytes[#name_bytes + 1] = string.byte(name:sub(c, c))
+            end
+            
+            cfg_write("companions", "comp_" .. idx .. "_name", table.concat(name_bytes, ","))
+            cfg_write("companions", "comp_" .. idx .. "_visual", visual)
+            cfg_write("companions", "comp_" .. idx .. "_comm", comm)
+            cfg_write("companions", "comp_" .. idx .. "_money", money)
+            
+            local wpn = obj:active_item()
+            if wpn and IsWeapon(wpn) then
+                cfg_write("companions", "comp_" .. idx .. "_wpn", wpn:section())
+            end
+        end
+    end
+    cfg_write("companions", "count", idx)
+end
+
+
+-- [ Smart Terrain ]--
+
+function export_smart()
+    if not smart_terrain or not smart_terrain.nearest_to_actor_smart then return end
+    
+    local near_id = smart_terrain.nearest_to_actor_smart.id
+    local smart = near_id and alife_object(near_id)
+    
+    if smart and SIMBOARD and SIMBOARD.smarts_by_names then
+        for sm_name, sm in pairs(SIMBOARD.smarts_by_names) do
+            if smart.id == sm.id then
+                cfg_write("smart", "name", sm_name)
+                break
+            end
+        end
+    end
+end
+
+
+-- [ Nearby Stashes Export ]--
+
+-- prepare stash export: moves items from stashes to player inventory
+-- empty stashes left in place
+function prepare_stash_export()
+    local radius = get_config("nearby_stashes_radius") or 15
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then 
+        news_manager.send_tip(db.actor, "Error: Could not access game state.", nil, nil, 5000)
+        return 
+    end
+    
+    local items_moved = 0
+    local stashes_found = 0
+    
+    -- [ Player Created Stashes ]--
+    local stash_objects = {}
+    
+    level.iterate_nearest(db.actor:position(), radius, function(obj)
+        if m_data.player_created_stashes and m_data.player_created_stashes[obj:id()] then
+            table.insert(stash_objects, obj)
+        end
+    end)
+    
+    for _, stash_obj in ipairs(stash_objects) do
+        local inv_box = stash_obj:cast_InventoryBox()
+        if inv_box then
+            stashes_found = stashes_found + 1
+            
+            -- collect items first to avoid modifying while iterating
+            local items_in_stash = {}
+            stash_obj:iterate_inventory_box(function(box, item)
+                table.insert(items_in_stash, item)
+            end, stash_obj)
+            
+            -- then transfer them
+            for _, item in ipairs(items_in_stash) do
+                stash_obj:transfer_item(item, db.actor)
+                items_moved = items_moved + 1
+            end
+        end
+    end
+    
+    -- [ Anomalous Stash ]--
+    if anomalous_stash and anomalous_stash.hidden_stash then
+        local hidden_obj = level.object_by_id(anomalous_stash.hidden_stash)
+        if hidden_obj then
+            stashes_found = stashes_found + 1
+            
+            local items_in_stash = {}
+            hidden_obj:iterate_inventory_box(function(box, item)
+                table.insert(items_in_stash, item)
+            end, hidden_obj)
+            
+            for _, item in ipairs(items_in_stash) do
+                hidden_obj:transfer_item(item, db.actor)
+                items_moved = items_moved + 1
+            end
+        end
+    end
+    
+    if items_moved > 0 then
+        local msg = "Moved " .. tostring(items_moved) .. " items from " .. tostring(stashes_found) .. " stash(es) to your inventory.\\nClose this menu, then press Export."
+        news_manager.send_tip(db.actor, msg, nil, nil, 10000)
+        printf("~ Character Transfer | Prepared stash export: " .. tostring(items_moved) .. " items from " .. tostring(stashes_found) .. " stashes")
+    else
+        news_manager.send_tip(db.actor, "No items found in nearby stashes (radius: " .. tostring(radius) .. "m).", nil, nil, 5000)
+    end
+end
+
+
+-- compensate for distant anomalous stashes that can't be accessed
+-- formula: (total_stashes - 1) * backpack_price
+function compensate_distant_stashes()
+    if not anomalous_stash or not anomalous_stash.anom_stashes then
+        news_manager.send_tip(db.actor, "No Anomalous Stash mod detected or no stashes placed.", nil, nil, 5000)
+        return
+    end
+    
+    -- count total anomalous stashes
+    local total_stashes = 0
+    for _ in pairs(anomalous_stash.anom_stashes) do
+        total_stashes = total_stashes + 1
+    end
+    
+    if total_stashes <= 1 then
+        news_manager.send_tip(db.actor, "You only have " .. tostring(total_stashes) .. " Anomalous Stash placed. No compensation needed.", nil, nil, 5000)
+        return
+    end
+    
+    -- get backpack price from ini (default 9800)
+    local backpack_price = 9800
+    if ini_sys:section_exist("anomalous_backpack") then
+        backpack_price = ini_sys:r_float_ex("anomalous_backpack", "cost") or 9800
+    end
+    
+    -- calculate compensation: (stashes - 1) * price
+    local distant_stashes = total_stashes - 1
+    local compensation = distant_stashes * backpack_price
+    
+    -- add money to player
+    db.actor:give_money(compensation)
+    
+    local msg = "Compensated for " .. tostring(distant_stashes) .. " distant Anomalous Stash(es).\\nAdded " .. tostring(compensation) .. " RU to your account."
+    news_manager.send_tip(db.actor, msg, nil, nil, 8000)
+    printf("~ Character Transfer | Distant stash compensation: %d stashes x %d = %d RU", distant_stashes, backpack_price, compensation)
+end
+
+
+function export_nearby_stashes()
+    local radius = get_config("nearby_stashes_radius") or 15
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then return end
+    
+    -- collect nearby stash objects
+    local stash_objects = {}
+    
+    level.iterate_nearest(db.actor:position(), radius, function(obj)
+        -- player created stashes
+        if m_data.player_created_stashes and m_data.player_created_stashes[obj:id()] then
+            table.insert(stash_objects, obj)
+        -- anomalous stash support
+        elseif anomalous_stash and anomalous_stash.anom_stashes and anomalous_stash.anom_stashes[obj:id()] then
+            if anomalous_stash.hidden_stash then
+                local hidden = level.object_by_id(anomalous_stash.hidden_stash)
+                if hidden then
+                    table.insert(stash_objects, hidden)
+                end
+            end
+        end
+    end)
+    
+    if #stash_objects == 0 then
+        printf("~ Character Transfer | No nearby stashes found within " .. tostring(radius) .. " meters")
+        return
+    end
+    
+    -- move all stash items to player inventory
+    -- This triggers WPO's actor_on_item_take callback which properly evaluates parts
+    local items_to_export = {}
+    
+    for _, stash_obj in ipairs(stash_objects) do
+        local inv_box = stash_obj:cast_InventoryBox()
+        if inv_box then
+            stash_obj:iterate_inventory_box(function(box, item)
+                local sec = item:section()
+                if not sec or sec == "" then return end
+                if sec == "device_pda" or sec == "device_pda_1" then return end
+                if ini_sys:r_bool_ex(sec, "quest_item", false) then return end
+                
+                -- remember this item came from stash
+                items_to_export[item:id()] = true
+                
+                -- transfer to actor (triggers WPO callback)
+                stash_obj:transfer_item(item, db.actor)
+            end, stash_obj)
+        end
+    end
+    
+    local item_count = 0
+    for _ in pairs(items_to_export) do item_count = item_count + 1 end
+    
+    if item_count == 0 then
+        printf("~ Character Transfer | No items found in nearby stashes")
+        return
+    end
+    
+    printf("~ Character Transfer | Moved %d items from stashes to inventory for export", item_count)
+    
+    -- delay for WPO callbacks
+    CreateTimeEvent("char_transfer_stash_export", "delayed", 0.5, function()
+        export_nearby_stashes_items(items_to_export)
+        return true
+    end)
+end
+
+-- actual export after items are in player inventory
+function export_nearby_stashes_items(items_to_export)
+    local idx = 0
+    
+    db.actor:iterate_inventory(function(owner, item)
+        local item_id = item:id()
+        if not items_to_export[item_id] then return end
+        
+        local sec = item:section()
+        if not sec or sec == "" then return end
+        
+        idx = idx + 1
+        local data = {}
+        
+        -- [1] section
+        data[#data + 1] = sec
+        
+        -- [2] condition
+        local cond = item:condition() or 1
+        data[#data + 1] = string.format("%.4f", cond)
+        
+        -- [3] upgrades
+        local upgrades = ""
+        if item.get_upgrades then
+            local upg_list = item:get_upgrades()
+            if upg_list and #upg_list > 0 then
+                upgrades = table.concat(upg_list, ";")
+            end
+        end
+        data[#data + 1] = upgrades
+        
+        -- [4] ammo in magazine
+        local ammo_mag = 0
+        if IsWeapon(item) and item.get_ammo_in_magazine then
+            ammo_mag = item:get_ammo_in_magazine() or 0
+        end
+        data[#data + 1] = tostring(ammo_mag)
+        
+        -- [5] ammo type
+        local ammo_type = 0
+        if IsWeapon(item) and item.get_ammo_type then
+            ammo_type = item:get_ammo_type() or 0
+        end
+        data[#data + 1] = tostring(ammo_type)
+        
+        -- [6] ammo box count
+        local ammo_count = 0
+        if IsAmmo(item) and item.ammo_get_count then
+            ammo_count = item:ammo_get_count() or 0
+        end
+        data[#data + 1] = tostring(ammo_count)
+        
+        -- [7] uses
+        local uses = 0
+        if item.get_remaining_uses then
+            uses = item:get_remaining_uses() or 0
+        end
+        data[#data + 1] = tostring(uses)
+        
+        -- [8-10] weapon addons
+        local addon_scope = ""
+        local addon_sil = ""
+        local addon_gl = ""
+        
+        if IsWeapon(item) then
+            if item.weapon_is_scope and item:weapon_is_scope() then
+                addon_scope = utils_item.get_wpn_param(item, sec, "scopes_sect") or ""
+                if addon_scope == "" then
+                    addon_scope = ini_sys:r_string_ex(sec, "scope_name") or ""
+                end
+            end
+            if item.weapon_is_silencer and item:weapon_is_silencer() then
+                addon_sil = utils_item.get_wpn_param(item, sec, "silencer_name") or ""
+                if addon_sil == "" then
+                    addon_sil = ini_sys:r_string_ex(sec, "silencer_name") or ""
+                end
+            end
+            if item.weapon_is_grenadelauncher and item:weapon_is_grenadelauncher() then
+                addon_gl = utils_item.get_wpn_param(item, sec, "grenade_launcher_name") or ""
+                if addon_gl == "" then
+                    addon_gl = ini_sys:r_string_ex(sec, "grenade_launcher_name") or ""
+                end
+            end
+        end
+        
+        data[#data + 1] = addon_scope
+        data[#data + 1] = addon_sil
+        data[#data + 1] = addon_gl
+        
+        -- [11] loaded magazine ammo types (for Magazine Redux)
+        local mag_loaded = ""
+        if magazines and magazines.get_loaded_magazine then
+            local mag_data = magazines.get_loaded_magazine(item_id)
+            if mag_data and mag_data.loaded then
+                local ammo_types = {}
+                for _, ammo_sec in ipairs(mag_data.loaded) do
+                    if ammo_sec and ammo_sec ~= "" then
+                        ammo_types[#ammo_types + 1] = ammo_sec
+                    end
+                end
+                if #ammo_types > 0 then
+                    mag_loaded = table.concat(ammo_types, ";")
+                end
+            end
+        end
+        data[#data + 1] = mag_loaded
+        
+        -- [12] magazine section
+        local mag_section = ""
+        if magazines and magazines.get_loaded_magazine then
+            local mag_data = magazines.get_loaded_magazine(item_id)
+            if mag_data and mag_data.section then
+                mag_section = mag_data.section
+            end
+        end
+        data[#data + 1] = mag_section
+        
+        -- [13] Weapon Parts Overhaul: parts conditions
+        -- Now items are in player inventory so parts data should be properly evaluated
+        local parts_con_str = ""
+        if item_parts and item_parts.get_parts_con then
+            local parts = item_parts.get_parts_con(item, nil, false)
+            if parts then
+                local parts_list = {}
+                for part_sec, part_cond in pairs(parts) do
+                    if part_sec and part_cond then
+                        parts_list[#parts_list + 1] = part_sec .. ":" .. tostring(part_cond)
+                    end
+                end
+                if #parts_list > 0 then
+                    parts_con_str = table.concat(parts_list, ",")
+                end
+            end
+        end
+        data[#data + 1] = parts_con_str
+        
+        cfg_write("nearby_stash_items", "item_" .. idx, table.concat(data, "|"))
+        
+    end, db.actor)
+    
+    cfg_write("nearby_stash_items", "count", idx)
+    printf("~ Character Transfer | Exported " .. tostring(idx) .. " items from nearby stashes")
+end
+
+
+-- [ IMPORT ]--
+
+function import_character(key)
+    if key ~= get_config("import_key") then return end
+    if not get_config("allow_import") then return end
+    
+    if not cfg_exists("data", "version") then
+        news_manager.send_tip(db.actor, "No character data found to import.", nil, nil, 5000)
+        return
+    end
+    
+    printf("~ Character Transfer | Starting import...")
+    
+    import_gear()
+    import_magazine_ammo()
+    import_money()
+    import_rank()
+    import_reputation()
+    import_stats()
+    import_achievements()
+    import_miscellaneous()
+    import_artefacts()
+    import_anomaly_maps()
+    import_encyclopedia()
+    import_actor_goodwill()
+    import_factions_goodwill()
+    import_info_portions()
+    import_technician_tools()
+    import_routes()
+    import_visited()
+    import_stashes()
+    import_contacts()
+    import_difficulty()
+    import_companions()
+    import_smart()
+    
+    -- mod compatibility imports
+    import_haruka_skills()
+    import_quick_action_wheel()
+    
+    axr_main.config:save()
+    
+    news_manager.send_tip(db.actor, "Character imported successfully!", nil, nil, 5000)
+    printf("~ Character Transfer | Import complete!")
+    
+    CreateTimeEvent("char_transfer_save", "save", 1, function()
+        exec_console_cmd("save " .. (user_name() or "") .. " - Character Import")
+        return true
+    end)
+end
+
+
+-- [ Gear Import ]--
+
+local char_transfer_importing = false
+
+function import_gear()
+    if not cfg_exists("gear", "count") then return end
+    
+    local cond_mult = get_config("condition_mult") or 1.0
+    local apply_condition = get_config("gear_condition")
+    
+    -- disable WPO evaluation during import to prevent race conditions
+    local original_evaluate_parts = nil
+    local original_global_evaluate_parts = nil
+    
+    if item_parts and item_parts.evaluate_parts then
+        original_evaluate_parts = item_parts.evaluate_parts
+        item_parts.evaluate_parts = function(obj) return nil end
+    end
+    
+    if evaluate_parts then
+        original_global_evaluate_parts = evaluate_parts
+        evaluate_parts = function(obj) return nil end
+    end
+    
+    char_transfer_importing = true
+    
+    -- check if we're importing upgraded pda
+    local importing_upgraded_pda = false
+    local count = cfg_read("gear", "count", 2, 0)
+    for i = 1, count do
+        local data_str = cfg_read("gear", "item_" .. i, 0, "")
+        if data_str then
+            local sec = str_explode(data_str, "|")[1] or ""
+            if sec == "device_pda_2" or sec == "device_pda_3" then
+                importing_upgraded_pda = true
+                break
+            end
+        end
+    end
+    
+    -- clear current inventory
+    db.actor:iterate_inventory(function(owner, item)
+        local sec = item:section()
+        if importing_upgraded_pda and (sec == "device_pda" or sec == "device_pda_1") then
+            alife_release(item)
+            return
+        end
+        if is_exportable_item(sec, item) then
+            alife_release(item)
+        end
+    end, db.actor)
+    
+    local skipped = 0
+    local imported = 0
+    
+    for i = 1, count do
+        local data_str = cfg_read("gear", "item_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            
+            local sec = parts[1] or ""
+            local cond = tonumber(parts[2]) or 1
+            local upgrades_str = parts[3] or ""
+            local ammo_mag = tonumber(parts[4]) or 0
+            local ammo_type = tonumber(parts[5]) or 0
+            local ammo_count = tonumber(parts[6]) or 0
+            local uses = tonumber(parts[7]) or 0
+            local addon_scope = parts[8] or ""
+            local addon_sil = parts[9] or ""
+            local addon_gl = parts[10] or ""
+            local mag_loaded_str = parts[11] or ""
+            local mag_section = parts[12] or ""
+            local parts_con_str = parts[13] or ""
+            
+            if sec == "" or not ini_sys:section_exist(sec) then
+                printf("~ Character Transfer | Skipping invalid section: " .. tostring(sec))
+                skipped = skipped + 1
+                goto continue
+            end
+            
+            imported = imported + 1
+            
+            if apply_condition then
+                cond = math.min(1, cond * cond_mult)
+            else
+                cond = 1
+            end
+            
+            -- parse WPO parts conditions
+            local parts_con_table = {}
+            if parts_con_str ~= "" then
+                local parts_entries = str_explode(parts_con_str, ",")
+                for _, entry in ipairs(parts_entries) do
+                    entry = entry:match("^%s*(.-)%s*$") or entry
+                    local kv = str_explode(entry, ":")
+                    if kv[1] and kv[2] then
+                        local part_key = kv[1]:match("^%s*(.-)%s*$") or kv[1]
+                        local part_val = tonumber(kv[2]) or 0
+                        parts_con_table[part_key] = part_val
+                    end
+                end
+            end
+            
+            -- fill in missing parts from current game config
+            -- WPO wipes saved data if ANY expected part is missing
+            local sec_for_parts = ini_sys:r_string_ex(sec, "parent_section") or sec
+            local ini_parts = itms_manager and itms_manager.ini_parts
+            if ini_parts and next(parts_con_table) then
+                local expected_parts_str = ini_parts:r_string_ex("con_parts_list", sec_for_parts)
+                if expected_parts_str then
+                    local expected_parts = str_explode(expected_parts_str, ",")
+                    local target_cond = math.ceil(cond * 100)
+                    for _, part in ipairs(expected_parts) do
+                        part = part:match("^%s*(.-)%s*$") or part
+                        if part ~= "" and not parts_con_table[part] then
+                            -- part exists in current config but not in our exported data
+                            -- set to target condition (reasonable default)
+                            parts_con_table[part] = target_cond
+                            printf("~ Character Transfer | Added missing part %s:%s for %s", part, target_cond, sec)
+                        end
+                    end
+                end
+            end
+            
+            local se_obj = alife_create_item(sec, db.actor)
+            if se_obj then
+                local item_id = se_obj.id
+                
+                -- save parts data immediately after spawn
+                -- We must bypass se_save_var's alife_object() check by writing directly to storage
+                if parts_con_table and next(parts_con_table) then
+                    local m_data = alife_storage_manager.get_state()
+                    if m_data then
+                        if not m_data.se_object[item_id] then
+                            m_data.se_object[item_id] = {}
+                            m_data.se_object[item_id].name = se_obj:name()
+                        end
+                        parts_con_table[sec_for_parts] = 100  -- match initial spawn condition
+                        m_data.se_object[item_id]["parts"] = parts_con_table
+                    end
+                end
+                
+                -- parse upgrades now
+                local upgrades_list = {}
+                if upgrades_str ~= "" then
+                    upgrades_list = str_explode(upgrades_str, ";")
+                end
+                
+                -- parse magazine loaded ammo
+                local mag_loaded_list = {}
+                if mag_loaded_str ~= "" then
+                    mag_loaded_list = str_explode(mag_loaded_str, ";")
+                end
+                
+                -- magazine ammo exported as loose ammo
+                
+                -- setup item with delay (condition, upgrades, etc)
+                CreateTimeEvent("char_transfer_item_" .. item_id, "setup", 0.5 + (i * 0.1), function(p_id, p_sec, p_cond, p_upgrades, p_ammo_mag, p_ammo_type, p_ammo_count, p_uses, p_scope, p_sil, p_gl, p_mag_loaded, p_mag_section, p_parts_con)
+                    local obj = level.object_by_id(p_id)
+                    if not obj then return false end
+                    
+                    -- condition - set multiple times
+                    if obj.set_condition then
+                        obj:set_condition(p_cond)
+                    end
+                    
+                    -- Update parts data with actual condition - use direct storage write
+                    if p_parts_con and next(p_parts_con) then
+                        local m_data = alife_storage_manager.get_state()
+                        if m_data and m_data.se_object[p_id] then
+                            local sec_for_parts = ini_sys:r_string_ex(p_sec, "parent_section") or p_sec
+                            local cond_percent = math.ceil(p_cond * 100)
+                            p_parts_con[sec_for_parts] = cond_percent
+                            m_data.se_object[p_id]["parts"] = p_parts_con
+                        end
+                    end
+                    
+                    -- upgrades
+                    if p_upgrades and #p_upgrades > 0 then
+                        if inventory_upgrades then
+                            inventory_upgrades.force_upgrade = true
+                        end
+                        for _, upg in ipairs(p_upgrades) do
+                            if upg and upg ~= "" and obj.install_upgrade then
+                                obj:install_upgrade(upg)
+                            end
+                        end
+                        if inventory_upgrades then
+                            inventory_upgrades.force_upgrade = false
+                        end
+                    end
+                    
+                    -- ammo type first
+                    if p_ammo_type > 0 and obj.set_ammo_type then
+                        obj:set_ammo_type(p_ammo_type)
+                    end
+                    
+                    -- ammo in weapon
+                    if p_ammo_mag > 0 and obj.set_ammo_elapsed then
+                        obj:set_ammo_elapsed(p_ammo_mag)
+                    end
+                    
+                    -- ammo box count
+                    if p_ammo_count > 0 and obj.ammo_set_count then
+                        obj:ammo_set_count(p_ammo_count)
+                    end
+                    
+                    -- remaining uses
+                    if p_uses > 0 and obj.set_remaining_uses then
+                        obj:set_remaining_uses(p_uses)
+                    end
+                    
+                    -- set condition again after other operations
+                    if obj.set_condition then
+                        obj:set_condition(p_cond)
+                    end
+                    
+                    -- delayed condition fix - multiple retries because engine may reset
+                    if p_cond < 0.99 then
+                        for delay_idx, delay in ipairs({0.5, 1.0, 2.0, 3.0}) do
+                            CreateTimeEvent("char_transfer_cond_" .. p_id .. "_" .. delay_idx, "fix", delay, function()
+                                local o = level.object_by_id(p_id)
+                                if o and o.set_condition then
+                                    o:set_condition(p_cond)
+                                end
+                                return true
+                            end)
+                        end
+                    end
+                    
+                    -- weapon addons
+                    if IsWeapon(obj) and obj.weapon_addon_attach then
+                        if p_scope ~= "" and ini_sys:section_exist(p_scope) then
+                            local addon_obj = alife_create_item(p_scope, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_addon_sc_" .. p_id, "attach", 0.5, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                        
+                        if p_sil ~= "" and ini_sys:section_exist(p_sil) then
+                            local addon_obj = alife_create_item(p_sil, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_addon_sl_" .. p_id, "attach", 0.6, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                        
+                        if p_gl ~= "" and ini_sys:section_exist(p_gl) then
+                            local addon_obj = alife_create_item(p_gl, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_addon_gl_" .. p_id, "attach", 0.7, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                    end
+                    
+                    -- Magazine Redux: spawn loaded magazine as separate item
+                    if p_mag_section and p_mag_section ~= "" and p_mag_section ~= "no_mag" and ini_sys:section_exist(p_mag_section) then
+                        alife_create_item(p_mag_section, db.actor)
+                    end
+                    
+                    return true
+                end, item_id, sec, cond, upgrades_list, ammo_mag, ammo_type, ammo_count, uses, addon_scope, addon_sil, addon_gl, mag_loaded_list, mag_section, parts_con_table)
+            end
+            
+            ::continue::
+        end
+        
+        cfg_remove("gear", "item_" .. i)
+    end
+    
+    cfg_remove("gear", "count")
+    
+    -- Restore WPO's evaluate_parts (both global and module)
+    if original_evaluate_parts then
+        item_parts.evaluate_parts = original_evaluate_parts
+    end
+    if original_global_evaluate_parts then
+        evaluate_parts = original_global_evaluate_parts
+    end
+    char_transfer_importing = false
+    
+    printf("~ Character Transfer | Gear import: " .. tostring(imported) .. " items imported, " .. tostring(skipped) .. " skipped")
+end
+
+
+-- [ Magazine Ammo Import ]--
+
+function import_magazine_ammo()
+    if not cfg_exists("magazine_ammo", "count") then return end
+    
+    local count = cfg_read("magazine_ammo", "count", 2, 0)
+    if count == 0 then return end
+    
+    local total_rounds = 0
+    
+    for i = 1, count do
+        local data_str = cfg_read("magazine_ammo", "ammo_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            local ammo_sec = parts[1] or ""
+            local ammo_count = tonumber(parts[2]) or 0
+            
+            if ammo_sec ~= "" and ammo_count > 0 and ini_sys:section_exist(ammo_sec) then
+                -- spawn ammo in batches of box_size
+                local box_size = ini_sys:r_float_ex(ammo_sec, "box_size") or 1
+                
+                while ammo_count > 0 do
+                    local spawn_count = math.min(ammo_count, box_size)
+                    local se_obj = alife_create_item(ammo_sec, db.actor)
+                    if se_obj then
+                        CreateTimeEvent("char_transfer_mag_ammo_" .. se_obj.id, "setup", 1, function(id, cnt)
+                            local obj = level.object_by_id(id)
+                            if obj and obj.ammo_set_count then
+                                obj:ammo_set_count(cnt)
+                            end
+                            return true
+                        end, se_obj.id, spawn_count)
+                    end
+                    ammo_count = ammo_count - spawn_count
+                    total_rounds = total_rounds + spawn_count
+                end
+            end
+        end
+        cfg_remove("magazine_ammo", "ammo_" .. i)
+    end
+    
+    cfg_remove("magazine_ammo", "count")
+    
+    if total_rounds > 0 then
+        printf("~ Character Transfer | Spawned " .. tostring(total_rounds) .. " rounds from magazines as loose ammo")
+    end
+end
+
+
+-- [ Money Import ]--
+
+function import_money()
+    if not cfg_exists("money", "amount") then return end
+    
+    local mult = get_config("money_mult") or 1.0
+    local amount = cfg_read("money", "amount", 2, 0)
+    amount = math.floor(amount * mult)
+    
+    local cur = db.actor:money()
+    db.actor:give_money(-cur)
+    db.actor:give_money(amount)
+    
+    cfg_remove("money", "amount")
+end
+
+
+-- [ Rank Import ]--
+
+function import_rank()
+    if not cfg_exists("rank", "value") then return end
+    
+    local val = cfg_read("rank", "value", 2, 0)
+    db.actor:set_character_rank(val)
+    
+    cfg_remove("rank", "value")
+end
+
+
+-- [ Reputation Import ]--
+
+function import_reputation()
+    if not cfg_exists("reputation", "value") then return end
+    
+    local val = cfg_read("reputation", "value", 2, 0)
+    db.actor:change_character_reputation(val)
+    
+    cfg_remove("reputation", "value")
+end
+
+
+-- [ Stats Import ]--
+
+function import_stats()
+    if not cfg_exists("stats", "count") then return end
+    if not game_statistics or not game_statistics.actor_statistics then return end
+    
+    local count = cfg_read("stats", "count", 2, 0)
+    
+    for i = 1, count do
+        local data_str = cfg_read("stats", "stat_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            local name = parts[1]
+            local val = tonumber(parts[2]) or 0
+            
+            if game_statistics.actor_statistics[name] then
+                game_statistics.actor_statistics[name].count = val
+            end
+        end
+        cfg_remove("stats", "stat_" .. i)
+    end
+    
+    cfg_remove("stats", "count")
+end
+
+
+-- [ Achievements Import ]--
+
+function import_achievements()
+    if not cfg_exists("achievements", "count") then return end
+    if not game_statistics or not game_statistics.actor_achievements then return end
+    
+    local count = cfg_read("achievements", "count", 2, 0)
+    
+    for i = 1, count do
+        local name = cfg_read("achievements", "ach_" .. i, 0, "")
+        if name and name ~= "" and game_statistics.actor_achievements[name] then
+            game_statistics.actor_achievements[name].unlocked = true
+        end
+        cfg_remove("achievements", "ach_" .. i)
+    end
+    
+    cfg_remove("achievements", "count")
+end
+
+
+-- [ Miscellaneous Import ]--
+
+function import_miscellaneous()
+    if not game_statistics or not game_statistics.actor_miscellaneous then return end
+    
+    local data = cfg_collect("miscellaneous")
+    if data then
+        for key, val in pairs(data) do
+            local num = tonumber(val)
+            if num then
+                game_statistics.actor_miscellaneous[key] = num
+            end
+            cfg_remove("miscellaneous", key)
+        end
+    end
+end
+
+
+-- [ Artefacts Import ]--
+
+function import_artefacts()
+    if not cfg_exists("artefacts", "count") then return end
+    if not game_statistics then return end
+    
+    -- we store by section, but game tracks by ID
+    -- just mark that we've "found" these types before for achievement purposes
+    -- actual ID tracking would require spawning items which we already do in gear
+    
+    local count = cfg_read("artefacts", "count", 2, 0)
+    for i = 1, count do
+        cfg_remove("artefacts", "art_" .. i)
+    end
+    cfg_remove("artefacts", "count")
+end
+
+
+-- [ Anomaly Maps Import ]--
+
+function import_anomaly_maps()
+    if not cfg_exists("anomaly_maps", "count") then return end
+    if not game_statistics or not game_statistics.actor_anomaly_maps then return end
+    
+    local count = cfg_read("anomaly_maps", "count", 2, 0)
+    
+    for i = 1, count do
+        local map = cfg_read("anomaly_maps", "map_" .. i, 0, "")
+        if map and map ~= "" then
+            game_statistics.actor_anomaly_maps[map] = true
+        end
+        cfg_remove("anomaly_maps", "map_" .. i)
+    end
+    
+    cfg_remove("anomaly_maps", "count")
+end
+
+
+-- [ Encyclopedia Import ]--
+
+function import_encyclopedia()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then return end
+    
+    if not m_data.game_statistics then
+        m_data.game_statistics = {}
+    end
+    
+    local articles_count = 0
+    local notes_count = 0
+    
+    -- import unlocked articles
+    if cfg_exists("encyclopedia_articles", "count") then
+        local count = cfg_read("encyclopedia_articles", "count", 2, 0)
+        
+        if not m_data.game_statistics.actor_articles then
+            m_data.game_statistics.actor_articles = {}
+        end
+        
+        for i = 1, count do
+            local article = cfg_read("encyclopedia_articles", "article_" .. i, 0, "")
+            if article and article ~= "" then
+                m_data.game_statistics.actor_articles[article] = true
+                articles_count = articles_count + 1
+            end
+            cfg_remove("encyclopedia_articles", "article_" .. i)
+        end
+        cfg_remove("encyclopedia_articles", "count")
+    end
+    
+    -- import unlocked notes (recipes, documents, etc)
+    if cfg_exists("encyclopedia_notes", "count") then
+        local count = cfg_read("encyclopedia_notes", "count", 2, 0)
+        
+        if not m_data.game_statistics.actor_notes then
+            m_data.game_statistics.actor_notes = {}
+        end
+        
+        for i = 1, count do
+            local note = cfg_read("encyclopedia_notes", "note_" .. i, 0, "")
+            if note and note ~= "" then
+                m_data.game_statistics.actor_notes[note] = true
+                notes_count = notes_count + 1
+            end
+            cfg_remove("encyclopedia_notes", "note_" .. i)
+        end
+        cfg_remove("encyclopedia_notes", "count")
+    end
+    
+    -- trigger load_state to sync encyclopedia's local tables with m_data
+    if articles_count > 0 or notes_count > 0 then
+        SendScriptCallback("load_state", m_data)
+        printf("~ Character Transfer | Imported %d articles, %d notes/recipes", articles_count, notes_count)
+    end
+end
+
+
+-- [ Visited Import ]--
+
+function import_visited()
+    if not game_statistics then return end
+    
+    -- levels
+    if cfg_exists("visited", "level_count") then
+        local count = cfg_read("visited", "level_count", 2, 0)
+        for i = 1, count do
+            local lvl = cfg_read("visited", "level_" .. i, 0, "")
+            if lvl and lvl ~= "" and game_statistics.actor_visited_levels then
+                game_statistics.actor_visited_levels[lvl] = true
+            end
+            cfg_remove("visited", "level_" .. i)
+        end
+        cfg_remove("visited", "level_count")
+    end
+    
+    -- smarts
+    if cfg_exists("visited", "smart_count") then
+        local count = cfg_read("visited", "smart_count", 2, 0)
+        for i = 1, count do
+            local smart = cfg_read("visited", "smart_" .. i, 0, "")
+            if smart and smart ~= "" and game_statistics.actor_visited_smarts then
+                game_statistics.actor_visited_smarts[smart] = true
+            end
+            cfg_remove("visited", "smart_" .. i)
+        end
+        cfg_remove("visited", "smart_count")
+    end
+end
+
+
+-- [ Actor Goodwill Import ]--
+
+function import_actor_goodwill()
+    for faction, _ in pairs(factions) do
+        if cfg_exists("actor_goodwill", faction) then
+            local gw = cfg_read("actor_goodwill", faction, 2, 0)
+            relation_registry.set_community_goodwill(faction, 0, gw)
+            cfg_remove("actor_goodwill", faction)
+        end
+    end
+end
+
+
+-- [ Factions Goodwill Import ]--
+
+function import_factions_goodwill()
+    for f1, _ in pairs(factions) do
+        for f2, _ in pairs(factions) do
+            local key = f1 .. "_" .. f2
+            if cfg_exists("factions_goodwill", key) then
+                local gw = cfg_read("factions_goodwill", key, 2, 0)
+                if game_relations and game_relations.save_relation then
+                    game_relations.save_relation(f1, f2, gw)
+                else
+                    relation_registry.set_community_relation(f1, f2, gw)
+                end
+                cfg_remove("factions_goodwill", key)
+            end
+        end
+    end
+end
+
+
+-- [ Info Portions Import ]--
+
+function import_info_portions()
+    if not cfg_exists("info_portions", "count") then return end
+    
+    local count = cfg_read("info_portions", "count", 2, 0)
+    
+    for i = 1, count do
+        local info = cfg_read("info_portions", "info_" .. i, 0, "")
+        if info and info ~= "" then
+            give_info(info)
+        end
+        cfg_remove("info_portions", "info_" .. i)
+    end
+    
+    cfg_remove("info_portions", "count")
+    
+    if pda and pda.fill_primary_objects then
+        pda.fill_primary_objects()
+    end
+end
+
+
+-- [ Technician Tools Import ]--
+
+function import_technician_tools()
+    if not cfg_exists("technician_tools", "count") then return end
+    
+    local count = cfg_read("technician_tools", "count", 2, 0)
+    
+    for i = 1, count do
+        local info = cfg_read("technician_tools", "info_" .. i, 0, "")
+        if info and info ~= "" then
+            give_info(info)
+        end
+        cfg_remove("technician_tools", "info_" .. i)
+    end
+    
+    cfg_remove("technician_tools", "count")
+    printf("~ Character Transfer | Imported %d technician tool unlocks", count)
+end
+
+
+-- [ Routes Import ]--
+
+function import_routes()
+    if not cfg_exists("routes", "count") then return end
+    if not txr_routes then return end
+    
+    local count = cfg_read("routes", "count", 2, 0)
+    
+    for i = 1, count do
+        local data_str = cfg_read("routes", "route_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            if parts[1] and parts[2] and txr_routes.open_route then
+                if not txr_routes.is_route_discovered(parts[1], parts[2]) then
+                    txr_routes.open_route(parts[1], parts[2], true)
+                end
+            end
+        end
+        cfg_remove("routes", "route_" .. i)
+    end
+    
+    cfg_remove("routes", "count")
+end
+
+
+-- [ Stashes Import ]--
+
+function import_stashes()
+    if not cfg_exists("stashes", "count") then return end
+    if not treasure_manager then return end
+    
+    -- delay to let treasure manager init
+    CreateTimeEvent("char_transfer_stashes", "import", 5, function()
+        if not treasure_manager.caches then return true end
+        
+        local count = cfg_read("stashes", "count", 2, 0)
+        local stash_names = {}
+        
+        for i = 1, count do
+            local name = cfg_read("stashes", "stash_" .. i, 0, "")
+            if name and name ~= "" then
+                stash_names[name] = true
+            end
+            cfg_remove("stashes", "stash_" .. i)
+        end
+        cfg_remove("stashes", "count")
+        
+        for id, _ in pairs(treasure_manager.caches) do
+            local se_obj = alife_object(id)
+            if se_obj and stash_names[se_obj:name()] then
+                treasure_manager.caches[id] = true
+            end
+        end
+        
+        axr_main.config:save()
+        return true
+    end)
+end
+
+
+-- [ Contacts Import ]--
+
+function import_contacts()
+    if not cfg_exists("contacts", "count") then return end
+    
+    local count = cfg_read("contacts", "count", 2, 0)
+    
+    local profiles = {}
+    for i = 1, count do
+        local profile = cfg_read("contacts", "contact_" .. i, 0, "")
+        if profile and profile ~= "" then
+            profiles[profile] = true
+        end
+        cfg_remove("contacts", "contact_" .. i)
+    end
+    cfg_remove("contacts", "count")
+    
+    -- delay to let NPCs spawn
+    CreateTimeEvent("char_transfer_contacts", "import", 3, function()
+        local m_data = alife_storage_manager.get_state()
+        if not m_data then return true end
+        
+        if not m_data.actor_contacts then
+            m_data.actor_contacts = {}
+        end
+        
+        -- iterate online objects only (faster)
+        for id = 1, 65534 do
+            local se_obj = alife_object(id)
+            if se_obj and IsStalker(nil, se_obj:clsid()) then
+                local profile = se_obj.profile_name and se_obj:profile_name()
+                if profile and profiles[profile] then
+                    m_data.actor_contacts[se_obj.id] = true
+                    profiles[profile] = nil
+                end
+            end
+            
+            -- check if all found
+            if not next(profiles) then break end
+        end
+        
+        return true
+    end)
+end
+
+
+-- [ Difficulty Import ]--
+
+function import_difficulty()
+    local m_data = alife_storage_manager.get_state()
+    if not m_data then return end
+    
+    if not m_data.diff_eco then m_data.diff_eco = {} end
+    if not m_data.diff_game then m_data.diff_game = {} end
+    
+    local data = cfg_collect("difficulty")
+    if data then
+        for key, val in pairs(data) do
+            -- parse value type
+            local parsed_val
+            local num = tonumber(val)
+            if num then
+                parsed_val = num
+            elseif val == "true" then
+                parsed_val = true
+            elseif val == "false" then
+                parsed_val = false
+            else
+                parsed_val = val
+            end
+            
+            -- check prefix using string.sub (not string.find with ^)
+            if string.sub(key, 1, 4) == "eco_" then
+                local real_key = string.sub(key, 5)
+                m_data.diff_eco[real_key] = parsed_val
+            elseif string.sub(key, 1, 5) == "game_" then
+                local real_key = string.sub(key, 6)
+                m_data.diff_game[real_key] = parsed_val
+            end
+            
+            cfg_remove("difficulty", key)
+        end
+    end
+end
+
+
+-- [ Companions Import ]--
+
+function import_companions()
+    if not cfg_exists("companions", "count") then return end
+    if not axr_companions then return end
+    
+    local count = cfg_read("companions", "count", 2, 0)
+    
+    for i = 1, count do
+        local name_str = cfg_read("companions", "comp_" .. i .. "_name", 0, "")
+        local visual = cfg_read("companions", "comp_" .. i .. "_visual", 0, "")
+        local comm = cfg_read("companions", "comp_" .. i .. "_comm", 0, "")
+        local money = cfg_read("companions", "comp_" .. i .. "_money", 2, 0)
+        local wpn = cfg_read("companions", "comp_" .. i .. "_wpn", 0, "")
+        
+        local name = ""
+        if name_str and name_str ~= "" then
+            local bytes = str_explode(name_str, ",")
+            for _, b in ipairs(bytes) do
+                name = name .. string.char(tonumber(b) or 32)
+            end
+        end
+        
+        if visual and visual ~= "" and comm and comm ~= "" then
+            create_companion(name, visual, comm, money, wpn)
+        end
+        
+        cfg_remove("companions", "comp_" .. i .. "_name")
+        cfg_remove("companions", "comp_" .. i .. "_visual")
+        cfg_remove("companions", "comp_" .. i .. "_comm")
+        cfg_remove("companions", "comp_" .. i .. "_money")
+        cfg_remove("companions", "comp_" .. i .. "_wpn")
+    end
+    
+    cfg_remove("companions", "count")
+end
+
+function create_companion(name, visual, comm, money, wpn)
+    local pos = db.actor:position()
+    local lvid = db.actor:level_vertex_id()
+    local gvid = db.actor:game_vertex_id()
+    
+    local squad_comm = comm
+    if comm == "dolg" then squad_comm = "duty" end
+    
+    local sec = squad_comm .. "_sim_squad_novice"
+    
+    if not ini_sys:section_exist(sec) then
+        printf("~ Character Transfer | Companion squad section not found: " .. tostring(sec))
+        return
+    end
+    
+    local squad = alife_create(sec, pos, lvid, gvid)
+    if not squad then return end
+    
+    squad:create_npc(nil, pos, lvid, gvid)
+    
+    local se_obj
+    for m in squad:squad_members() do
+        if m.id ~= squad:commander_id() then
+            alife_release_id(m.id)
+        else
+            se_obj = alife_object(m.id)
+        end
+    end
+    
+    if not se_obj then return end
+    
+    if SIMBOARD and SIMBOARD.setup_squad_and_group then
+        SIMBOARD:setup_squad_and_group(se_obj)
+    end
+    
+    CreateTimeEvent("char_transfer_comp_" .. se_obj.id, "setup", 1, function()
+        local npc = level.object_by_id(se_obj.id)
+        if not npc then return false end
+        
+        npc:set_relation(game_object.friend, db.actor)
+        
+        if dialogs_axr_companion and dialogs_axr_companion.become_actor_companion then
+            dialogs_axr_companion.become_actor_companion(db.actor, npc)
+        end
+        
+        if wpn and wpn ~= "" and ini_sys:section_exist(wpn) then
+            alife_create_item(wpn, npc)
+        end
+        
+        if visual and visual ~= "" then
+            npc:set_visual_name(visual)
+        end
+        
+        if name and name ~= "" then
+            local se_npc = alife_object(npc:id())
+            if se_npc and se_npc.set_character_name then
+                se_npc:set_character_name(name)
+            end
+        end
+        
+        if money and money > 0 then
+            npc:give_money(money)
+        end
+        
+        return true
+    end)
+end
+
+
+-- [ Smart Import ]--
+
+function import_smart()
+    if not cfg_exists("smart", "name") then return end
+    
+    local smart_name = cfg_read("smart", "name", 0, "")
+    cfg_remove("smart", "name")
+    
+    if not smart_name or smart_name == "" then return end
+    
+    news_manager.send_tip(db.actor, "You will be teleported to your previous location in 30 seconds.", nil, nil, 10000)
+    
+    CreateTimeEvent("char_transfer_tp", "teleport", 30, function()
+        if not SIMBOARD or not SIMBOARD.smarts_by_names then return true end
+        
+        local smart = SIMBOARD.smarts_by_names[smart_name]
+        if not smart then return true end
+        
+        local smart_lid = game_graph():vertex(smart.m_game_vertex_id):level_id()
+        local smart_lname = alife():level_name(smart_lid)
+        
+        if smart_lname == level.name() then
+            db.actor:set_actor_position(smart.position)
+        else
+            ChangeLevel(smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id, VEC_ZERO)
+        end
+        
+        return true
+    end)
+end
+
+
+-- [ Nearby Stashes Import ]--
+
+function import_nearby_stashes()
+    if not cfg_exists("nearby_stash_items", "count") then return end
+    
+    local count = cfg_read("nearby_stash_items", "count", 2, 0)
+    if count == 0 then return end
+    
+    local cond_mult = get_config("condition_mult") or 1.0
+    local apply_condition = get_config("gear_condition")
+    
+    -- Temporarily disable WPO's evaluate_parts during import (both global and module)
+    local original_evaluate_parts = nil
+    local original_global_evaluate_parts = nil
+    
+    if item_parts and item_parts.evaluate_parts then
+        original_evaluate_parts = item_parts.evaluate_parts
+        item_parts.evaluate_parts = function(obj) return nil end
+    end
+    
+    if evaluate_parts then
+        original_global_evaluate_parts = evaluate_parts
+        evaluate_parts = function(obj) return nil end
+    end
+    
+    -- spawn items with offset delay after regular gear
+    local base_delay = 5
+    
+    for i = 1, count do
+        local data_str = cfg_read("nearby_stash_items", "item_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            
+            local sec = parts[1] or ""
+            local cond = tonumber(parts[2]) or 1
+            local upgrades_str = parts[3] or ""
+            local ammo_mag = tonumber(parts[4]) or 0
+            local ammo_type = tonumber(parts[5]) or 0
+            local ammo_count = tonumber(parts[6]) or 0
+            local uses = tonumber(parts[7]) or 0
+            local addon_scope = parts[8] or ""
+            local addon_sil = parts[9] or ""
+            local addon_gl = parts[10] or ""
+            local mag_loaded_str = parts[11] or ""
+            local mag_section = parts[12] or ""
+            local parts_con_str = parts[13] or ""
+            
+            if sec == "" or not ini_sys:section_exist(sec) then
+                goto continue
+            end
+            
+            if apply_condition then
+                cond = math.min(1, cond * cond_mult)
+            else
+                cond = 1
+            end
+            
+            -- parse parts conditions BEFORE spawn (with whitespace trimming)
+            local parts_con_table = {}
+            if parts_con_str ~= "" then
+                local parts_entries = str_explode(parts_con_str, ",")
+                for _, entry in ipairs(parts_entries) do
+                    entry = entry:match("^%s*(.-)%s*$") or entry
+                    local kv = str_explode(entry, ":")
+                    if kv[1] and kv[2] then
+                        local part_key = kv[1]:match("^%s*(.-)%s*$") or kv[1]
+                        local part_val = tonumber(kv[2]) or 0
+                        parts_con_table[part_key] = part_val
+                    end
+                end
+            end
+            
+            -- Fill in any missing parts from current game config
+            local sec_for_parts = ini_sys:r_string_ex(sec, "parent_section") or sec
+            local ini_parts = itms_manager and itms_manager.ini_parts
+            if ini_parts and next(parts_con_table) then
+                local expected_parts_str = ini_parts:r_string_ex("con_parts_list", sec_for_parts)
+                if expected_parts_str then
+                    local expected_parts = str_explode(expected_parts_str, ",")
+                    local target_cond = math.ceil(cond * 100)
+                    for _, part in ipairs(expected_parts) do
+                        part = part:match("^%s*(.-)%s*$") or part
+                        if part ~= "" and not parts_con_table[part] then
+                            parts_con_table[part] = target_cond
+                        end
+                    end
+                end
+            end
+            
+            local se_obj = alife_create_item(sec, db.actor)
+            if se_obj then
+                local item_id = se_obj.id
+                
+                -- save parts data immediately
+                if parts_con_table and next(parts_con_table) then
+                    local m_data = alife_storage_manager.get_state()
+                    if m_data then
+                        if not m_data.se_object[item_id] then
+                            m_data.se_object[item_id] = {}
+                            m_data.se_object[item_id].name = se_obj:name()
+                        end
+                        parts_con_table[sec_for_parts] = 100
+                        m_data.se_object[item_id]["parts"] = parts_con_table
+                    end
+                end
+                
+                local upgrades_list = {}
+                if upgrades_str ~= "" then
+                    upgrades_list = str_explode(upgrades_str, ";")
+                end
+                
+                local mag_loaded_list = {}
+                if mag_loaded_str ~= "" then
+                    mag_loaded_list = str_explode(mag_loaded_str, ";")
+                end
+                
+                -- magazine ammo exported as loose ammo
+                
+                CreateTimeEvent("char_transfer_stash_" .. item_id, "setup", base_delay + (i * 0.1), function(p_id, p_sec, p_cond, p_upgrades, p_ammo_mag, p_ammo_type, p_ammo_count, p_uses, p_scope, p_sil, p_gl, p_mag_loaded, p_mag_section, p_parts_con)
+                    local obj = level.object_by_id(p_id)
+                    if not obj then return false end
+                    
+                    if obj.set_condition then
+                        obj:set_condition(p_cond)
+                    end
+                    
+                    -- Update parts data with actual condition - use direct storage write
+                    if p_parts_con and next(p_parts_con) then
+                        local m_data = alife_storage_manager.get_state()
+                        if m_data and m_data.se_object[p_id] then
+                            local sec_for_parts = ini_sys:r_string_ex(p_sec, "parent_section") or p_sec
+                            local cond_percent = math.ceil(p_cond * 100)
+                            p_parts_con[sec_for_parts] = cond_percent
+                            m_data.se_object[p_id]["parts"] = p_parts_con
+                        end
+                    end
+                    
+                    -- multiple condition retries
+                    if p_cond < 0.99 then
+                        for delay_idx, delay in ipairs({0.5, 1.0, 2.0, 3.0}) do
+                            CreateTimeEvent("char_transfer_stash_cond_" .. p_id .. "_" .. delay_idx, "fix", delay, function()
+                                local o = level.object_by_id(p_id)
+                                if o and o.set_condition then
+                                    o:set_condition(p_cond)
+                                end
+                                return true
+                            end)
+                        end
+                    end
+                    
+                    if p_upgrades and #p_upgrades > 0 then
+                        if inventory_upgrades then
+                            inventory_upgrades.force_upgrade = true
+                        end
+                        for _, upg in ipairs(p_upgrades) do
+                            if upg and upg ~= "" and obj.install_upgrade then
+                                obj:install_upgrade(upg)
+                            end
+                        end
+                        if inventory_upgrades then
+                            inventory_upgrades.force_upgrade = false
+                        end
+                    end
+                    
+                    if p_ammo_type > 0 and obj.set_ammo_type then
+                        obj:set_ammo_type(p_ammo_type)
+                    end
+                    
+                    if p_ammo_mag > 0 and obj.set_ammo_elapsed then
+                        obj:set_ammo_elapsed(p_ammo_mag)
+                    end
+                    
+                    if p_ammo_count > 0 and obj.ammo_set_count then
+                        obj:ammo_set_count(p_ammo_count)
+                    end
+                    
+                    if p_uses > 0 and obj.set_remaining_uses then
+                        obj:set_remaining_uses(p_uses)
+                    end
+                    
+                    -- Magazine Redux - delayed to avoid overwrite by magazine_binder:update
+                    if p_mag_loaded and #p_mag_loaded > 0 then
+                        CreateTimeEvent("char_transfer_stash_mag_" .. p_id, "setup", 1.5, function()
+                            local use_section = (p_mag_section and p_mag_section ~= "") and p_mag_section or p_sec
+                            local mag_data = {
+                                loaded = p_mag_loaded,
+                                section = use_section,
+                                is_weapon = IsWeapon(level.object_by_id(p_id)) and true or false
+                            }
+                            
+                            local m_data = alife_storage_manager.get_state()
+                            if m_data then
+                                if not m_data.mags_storage then
+                                    m_data.mags_storage = {}
+                                end
+                                m_data.mags_storage[p_id] = mag_data
+                            end
+                            
+                            if magazine_binder and magazine_binder.set_data then
+                                magazine_binder.set_data(p_id, mag_data)
+                            end
+                            return true
+                        end)
+                    end
+                    
+                    -- weapon addons
+                    if IsWeapon(obj) and obj.weapon_addon_attach then
+                        if p_scope ~= "" and ini_sys:section_exist(p_scope) then
+                            local addon_obj = alife_create_item(p_scope, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_stash_sc_" .. p_id, "attach", 0.5, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                        
+                        if p_sil ~= "" and ini_sys:section_exist(p_sil) then
+                            local addon_obj = alife_create_item(p_sil, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_stash_sl_" .. p_id, "attach", 0.6, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                        
+                        if p_gl ~= "" and ini_sys:section_exist(p_gl) then
+                            local addon_obj = alife_create_item(p_gl, db.actor)
+                            if addon_obj then
+                                CreateTimeEvent("char_transfer_stash_gl_" .. p_id, "attach", 0.7, function(a_id, w_id)
+                                    local a = level.object_by_id(a_id)
+                                    local w = level.object_by_id(w_id)
+                                    if a and w and w.weapon_addon_attach then
+                                        w:weapon_addon_attach(a)
+                                    end
+                                    return true
+                                end, addon_obj.id, p_id)
+                            end
+                        end
+                    end
+                    
+                    -- Magazine Redux: spawn loaded magazine as separate item
+                    if p_mag_section and p_mag_section ~= "" and p_mag_section ~= "no_mag" and ini_sys:section_exist(p_mag_section) then
+                        alife_create_item(p_mag_section, db.actor)
+                    end
+                    
+                    return true
+                end, item_id, sec, cond, upgrades_list, ammo_mag, ammo_type, ammo_count, uses, addon_scope, addon_sil, addon_gl, mag_loaded_list, mag_section, parts_con_table)
+            end
+            
+            ::continue::
+        end
+        
+        cfg_remove("nearby_stash_items", "item_" .. i)
+    end
+    
+    cfg_remove("nearby_stash_items", "count")
+    
+    -- Restore WPO's evaluate_parts (both global and module)
+    if original_evaluate_parts then
+        item_parts.evaluate_parts = original_evaluate_parts
+    end
+    if original_global_evaluate_parts then
+        evaluate_parts = original_global_evaluate_parts
+    end
+    
+    printf("~ Character Transfer | Imported " .. tostring(count) .. " items from nearby stashes")
+    
+    if count > 0 then
+        news_manager.send_tip(db.actor, "Imported " .. count .. " items from your nearby stashes.", nil, nil, 8000)
+    end
+end
+
+
+-- [ Haruka Skills Import ]--
+
+function import_haruka_skills()
+    if not cfg_exists("haruka_skills", "exported") then return end
+    
+    -- delay to let haru_skills initialize first
+    CreateTimeEvent("char_transfer_haruka", "import", 2, function()
+        local m_data = alife_storage_manager.get_state()
+        if not m_data then return true end
+        
+        if not m_data.skills_levels then
+            m_data.skills_levels = {}
+        end
+        
+        local data = cfg_collect("haruka_skills")
+        if data then
+            for skill_name, val_str in pairs(data) do
+                if skill_name ~= "exported" then
+                    local vals = str_explode(val_str, "|")
+                    if vals and #vals >= 4 then
+                        if not m_data.skills_levels[skill_name] then
+                            m_data.skills_levels[skill_name] = {}
+                        end
+                        m_data.skills_levels[skill_name].experience = tonumber(vals[1]) or 0
+                        m_data.skills_levels[skill_name].current_level = tonumber(vals[2]) or 0
+                        m_data.skills_levels[skill_name].requirement = tonumber(vals[3]) or 0
+                        m_data.skills_levels[skill_name].prev_requirement = tonumber(vals[4]) or 0
+                    end
+                end
+                cfg_remove("haruka_skills", skill_name)
+            end
+        end
+        
+        -- trigger haruka skills to reload from m_data (only if mod is installed)
+        if haru_skills and haru_skills.on_game_load then
+            haru_skills.on_game_load()
+            printf("~ Character Transfer | Haruka Skills imported")
+        else
+            printf("~ Character Transfer | Haruka Skills data saved but mod not installed")
+        end
+        return true
+    end)
+end
+
+
+-- [ Anomalous Stash Import ]--
+
+function import_anomalous_stash()
+    if not cfg_exists("anomalous_stash", "placed_count") then return end
+    
+    local placed_count = cfg_read("anomalous_stash", "placed_count", 2, 0)
+    local has_backpack = cfg_read("anomalous_stash", "has_backpack", 0, "false") == "true"
+    local item_count = cfg_read("anomalous_stash", "item_count", 2, 0)
+    
+    cfg_remove("anomalous_stash", "placed_count")
+    cfg_remove("anomalous_stash", "has_backpack")
+    cfg_remove("anomalous_stash", "item_count")
+    
+    -- give player anomalous backpacks for each stash they had placed + one if they had one in inventory
+    local total_backpacks = placed_count + (has_backpack and 1 or 0)
+    
+    if total_backpacks > 0 or item_count > 0 then
+        CreateTimeEvent("char_transfer_anom_stash", "give", 1, function()
+            -- only proceed if mod is installed
+            if not ini_sys:section_exist("anomalous_backpack") then
+                printf("~ Character Transfer | Anomalous Stash mod not installed, skipping")
+                -- cleanup items if any
+                for i = 1, item_count do
+                    cfg_remove("anomalous_stash", "item_" .. i)
+                end
+                return true
+            end
+            
+            -- give backpacks
+            for i = 1, total_backpacks do
+                alife_create_item("anomalous_backpack", db.actor)
+            end
+            
+            if placed_count > 0 then
+                printf("~ Character Transfer | Anomalous Stash - gave " .. tostring(total_backpacks) .. " backpacks")
+            end
+            
+            -- if there were items, tell player to place stash first
+            if item_count > 0 then
+                news_manager.send_tip(db.actor, "You had " .. tostring(item_count) .. " items in Anomalous Stash. Place a backpack to restore them!", nil, nil, 10000)
+                
+                -- set flag for delayed import
+                local m_data = alife_storage_manager.get_state()
+                if m_data then
+                    m_data.char_transfer_anom_items_pending = item_count
+                end
+                
+                -- poll for hidden stash creation
+                CreateTimeEvent("char_transfer_anom_items", "poll", 2, import_anomalous_stash_items_poll)
+            end
+            
+            return true
+        end)
+    end
+end
+
+function import_anomalous_stash_items_poll()
+    -- check if anomalous stash hidden container exists
+    if not anomalous_stash or not anomalous_stash.hidden_stash then
+        -- keep polling
+        return false
+    end
+    
+    local hidden_obj = level.object_by_id(anomalous_stash.hidden_stash)
+    if not hidden_obj then
+        return false
+    end
+    
+    -- hidden stash exists, spawn items
+    local item_count = cfg_read("anomalous_stash", "item_count", 2, 0)
+    if item_count == 0 then
+        local m_data = alife_storage_manager.get_state()
+        if m_data and m_data.char_transfer_anom_items_pending then
+            item_count = m_data.char_transfer_anom_items_pending
+            m_data.char_transfer_anom_items_pending = nil
+        end
+    end
+    
+    if item_count == 0 then return true end
+    
+    printf("~ Character Transfer | Anomalous Stash: importing " .. tostring(item_count) .. " items")
+    
+    local se_hidden = alife_object(anomalous_stash.hidden_stash)
+    if not se_hidden then
+        printf("~ Character Transfer | Anomalous Stash: se_obj not found")
+        return true
+    end
+    
+    local imported = 0
+    for i = 1, item_count do
+        local data_str = cfg_read("anomalous_stash", "item_" .. i, 0, "")
+        if data_str and data_str ~= "" then
+            local parts = str_explode(data_str, "|")
+            
+            local sec = parts[1] or ""
+            local cond = tonumber(parts[2]) or 1
+            local upgrades_str = parts[3] or ""
+            local ammo_mag = tonumber(parts[4]) or 0
+            local ammo_type = tonumber(parts[5]) or 0
+            local ammo_count = tonumber(parts[6]) or 0
+            local uses = tonumber(parts[7]) or 0
+            local addon_scope = parts[8] or ""
+            local addon_sil = parts[9] or ""
+            local addon_gl = parts[10] or ""
+            local mag_loaded_str = parts[11] or ""
+            local mag_section = parts[12] or ""
+            local parts_con_str = parts[13] or ""
+            
+            if sec == "" or not ini_sys:section_exist(sec) then
+                goto continue
+            end
+            
+            -- parse parts conditions BEFORE spawn
+            local parts_con_table = {}
+            if parts_con_str ~= "" then
+                local parts_entries = str_explode(parts_con_str, ",")
+                for _, entry in ipairs(parts_entries) do
+                    entry = entry:match("^%s*(.-)%s*$") or entry
+                    local kv = str_explode(entry, ":")
+                    if kv[1] and kv[2] then
+                        local part_key = kv[1]:match("^%s*(.-)%s*$") or kv[1]
+                        local part_val = tonumber(kv[2]) or 0
+                        parts_con_table[part_key] = part_val
+                    end
+                end
+            end
+            
+            -- Fill in any missing parts from current game config
+            local sec_for_parts = ini_sys:r_string_ex(sec, "parent_section") or sec
+            local ini_parts = itms_manager and itms_manager.ini_parts
+            if ini_parts and next(parts_con_table) then
+                local expected_parts_str = ini_parts:r_string_ex("con_parts_list", sec_for_parts)
+                if expected_parts_str then
+                    local expected_parts = str_explode(expected_parts_str, ",")
+                    local target_cond = math.ceil(cond * 100)
+                    for _, part in ipairs(expected_parts) do
+                        part = part:match("^%s*(.-)%s*$") or part
+                        if part ~= "" and not parts_con_table[part] then
+                            parts_con_table[part] = target_cond
+                        end
+                    end
+                end
+            end
+            
+            -- spawn item into hidden stash
+            local se_obj = alife_create_item(sec, se_hidden)
+            if se_obj then
+                imported = imported + 1
+                local item_id = se_obj.id
+                
+                -- save parts data immediately
+                if parts_con_table and next(parts_con_table) then
+                    local m_data = alife_storage_manager.get_state()
+                    if m_data then
+                        if not m_data.se_object[item_id] then
+                            m_data.se_object[item_id] = {}
+                            m_data.se_object[item_id].name = se_obj:name()
+                        end
+                        parts_con_table[sec_for_parts] = 100
+                        m_data.se_object[item_id]["parts"] = parts_con_table
+                    end
+                end
+                
+                -- parse upgrades
+                local upgrades_list = {}
+                if upgrades_str ~= "" then
+                    upgrades_list = str_explode(upgrades_str, ";")
+                end
+                
+                -- setup with delay
+                CreateTimeEvent("char_transfer_anom_item_" .. item_id, "setup", 1.0 + (i * 0.05), function(p_id, p_sec, p_cond, p_upgrades, p_uses, p_parts_con)
+                    local obj = level.object_by_id(p_id)
+                    if not obj then return false end
+                    
+                    if obj.set_condition then
+                        obj:set_condition(p_cond)
+                    end
+                    
+                    -- Update parts data with actual condition - use direct storage write
+                    if p_parts_con and next(p_parts_con) then
+                        local m_data = alife_storage_manager.get_state()
+                        if m_data and m_data.se_object[p_id] then
+                            local sec_for_parts = ini_sys:r_string_ex(p_sec, "parent_section") or p_sec
+                            local cond_percent = math.ceil(p_cond * 100)
+                            p_parts_con[sec_for_parts] = cond_percent
+                            m_data.se_object[p_id]["parts"] = p_parts_con
+                        end
+                    end
+                    
+                    -- upgrades
+                    if p_upgrades and #p_upgrades > 0 then
+                        for _, upg in ipairs(p_upgrades) do
+                            if upg and upg ~= "" then
+                                obj:install_upgrade(upg)
+                            end
+                        end
+                    end
+                    
+                    -- uses
+                    if p_uses > 0 and obj.set_remaining_uses then
+                        obj:set_remaining_uses(p_uses)
+                    end
+                    
+                    return true
+                end, item_id, sec, cond, upgrades_list, uses, parts_con_table)
+            end
+            
+            ::continue::
+        end
+        
+        cfg_remove("anomalous_stash", "item_" .. i)
+    end
+    
+    if imported > 0 then
+        news_manager.send_tip(db.actor, "Restored " .. tostring(imported) .. " items to your Anomalous Stash!", nil, nil, 6000)
+        printf("~ Character Transfer | Anomalous Stash: imported " .. tostring(imported) .. " items")
+    end
+    
+    return true
+end
+
+
+-- [ Quick Action Wheel Import ]--
+
+function import_quick_action_wheel()
+    if not cfg_exists("quick_action_wheel", "tab_count") then return end
+    
+    local tab_count = cfg_read("quick_action_wheel", "tab_count", 2, 0)
+    local current_tab = cfg_read("quick_action_wheel", "current_tab", 2, 1)
+    
+    if tab_count == 0 then return end
+    
+    -- delay to let haru_quick_action_wheel_mcm initialize
+    CreateTimeEvent("char_transfer_qaw", "import", 3, function()
+        local m_data = alife_storage_manager.get_state()
+        if not m_data then return true end
+        
+        -- check if mod is installed
+        if not haru_quick_action_wheel_mcm then
+            printf("~ Character Transfer | Quick Action Wheel mod not installed, skipping")
+            return true
+        end
+        
+        -- helper function
+        local function get_empty_tab()
+            return {__sections = {}, __ids = {}}
+        end
+        
+        -- build tabs
+        local tabs = {}
+        for tab_idx = 1, tab_count do
+            tabs[tab_idx] = get_empty_tab()
+            
+            local item_count = cfg_read("quick_action_wheel", "tab_" .. tab_idx .. "_count", 2, 0)
+            for item_idx = 1, item_count do
+                local data_str = cfg_read("quick_action_wheel", "tab_" .. tab_idx .. "_item_" .. item_idx, 0, "")
+                if data_str and data_str ~= "" then
+                    local parts = str_explode(data_str, "|")
+                    local item_class = parts[1] or ""
+                    local item_section = parts[2] or ""
+                    
+                    -- skip ObjectWheelOption since we can't restore object IDs
+                    if item_class == "ObjectWheelOption" then
+                        goto continue_qaw
+                    end
+                    
+                    if item_class ~= "" and item_section ~= "" and ini_sys:section_exist(item_section) then
+                        tabs[tab_idx][#tabs[tab_idx] + 1] = {
+                            class = item_class,
+                            section = item_section,
+                            args = {item_section}
+                        }
+                        tabs[tab_idx].__sections[item_section] = true
+                    end
+                    
+                    ::continue_qaw::
+                end
+                cfg_remove("quick_action_wheel", "tab_" .. tab_idx .. "_item_" .. item_idx)
+            end
+            cfg_remove("quick_action_wheel", "tab_" .. tab_idx .. "_count")
+        end
+        
+        -- store to m_data
+        if not m_data.haru_qaw then
+            m_data.haru_qaw = {}
+        end
+        m_data.haru_qaw.tabs = tabs
+        m_data.haru_qaw.current_tab = current_tab
+        
+        -- update the tab manager if it exists
+        if haru_quick_action_wheel_mcm.TAB_MANAGER then
+            haru_quick_action_wheel_mcm.TAB_MANAGER.tabs = tabs
+            haru_quick_action_wheel_mcm.TAB_MANAGER.current_tab = current_tab
+        end
+        
+        cfg_remove("quick_action_wheel", "tab_count")
+        cfg_remove("quick_action_wheel", "current_tab")
+        
+        printf("~ Character Transfer | Quick Action Wheel imported (" .. tostring(tab_count) .. " tabs)")
+        return true
+    end)
+end
+
+
+-- [ Callbacks ]--
+
+function on_game_start()
+    RegisterScriptCallback("on_key_press", import_character)
+end
